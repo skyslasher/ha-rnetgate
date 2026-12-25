@@ -50,11 +50,13 @@ async def async_load_picture(
     if not ref:
         return None, None
     path: Path | None = None
-    if ref.startswith(FILE_PREFIX):
-        path = picture_dir(hass) / Path(ref[len(FILE_PREFIX):]).name
-    elif ref.startswith("/local/"):
+    # local files: ignore cache-busting query strings like "?v=1798220605"
+    local = ref.split("?", 1)[0].split("#", 1)[0]
+    if local.startswith(FILE_PREFIX):
+        path = picture_dir(hass) / Path(local[len(FILE_PREFIX):]).name
+    elif local.startswith("/local/"):
         www = Path(hass.config.path("www")).resolve()
-        candidate = (www / ref[len("/local/"):]).resolve()
+        candidate = (www / local[len("/local/"):]).resolve()
         if www in candidate.parents:
             path = candidate
     if path is not None:
