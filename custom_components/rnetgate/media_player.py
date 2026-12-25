@@ -17,6 +17,9 @@ The media player is the entity for dashboards (e.g. Kiosk Satellite):
 
 from __future__ import annotations
 
+import hashlib
+from collections.abc import Callable
+from datetime import datetime
 from typing import Any
 
 from homeassistant.components.media_player import (
@@ -35,7 +38,7 @@ from homeassistant.core import (
 )
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
-from homeassistant.helpers.event import async_track_state_change_event
+from homeassistant.helpers.event import async_call_later, async_track_state_change_event
 from homeassistant.helpers.restore_state import RestoreEntity
 
 from . import RNETGateConfigEntry
@@ -71,6 +74,8 @@ TRANSPORT_FEATURES = (
 ATTR_PRESELECTED = "preselected_source_id"
 ICONS = {POWER_OFF: "mdi:speaker-off", POWER_STARTING: "mdi:timer-sand", POWER_ON: "mdi:speaker"}
 ACTIVE_STATES = (STATE_PLAYING, STATE_PAUSED)
+# shairport-sync may write the new cover shortly after the new title
+COVER_RELOAD_DELAY = 3  # s
 
 
 async def async_setup_entry(
@@ -100,6 +105,9 @@ class ZoneMediaPlayer(RNETGateEntity, MediaPlayerEntity, RestoreEntity):
         self._source_count = self._controller.settings.source_count
         self._zone_opts = zone_options(entry, zone)
         self._sources = {s: source_options(entry, s) for s in range(1, self._source_count + 1)}
+        self._track_key: tuple[Any, ...] | None = None
+        self._image_nonce = 0
+        self._unsub_cover_reload: Callable[[], None] | None = None
 
     # ------------------------------------------------------------ lifecycle
 
@@ -125,9 +133,38 @@ class ZoneMediaPlayer(RNETGateEntity, MediaPlayerEntity, RestoreEntity):
             self.async_on_remove(
                 async_track_state_change_event(self.hass, tracked, self._related_changed)
             )
+        self.async_on_remove(self._cancel_cover_reload)
+
+    def _cancel_cover_reload(self) -> None:
+        if self._unsub_cover_reload:
+            self._unsub_cover_reload()
+            self._unsub_cover_reload = None
 
     @callback
     def _related_changed(self, event: Event[EventStateChangedData]) -> None:
+        key = (
+            self.picture_reference(),
+            self.media_title,
+            self.media_artist,
+            self.media_album_name,
+        )
+        if key != self._track_key:
+            # new track: the cover file may have the same name, so force a new
+            # picture URL now and once more when the cover has been written
+            self._track_key = key
+            self._image_nonce += 1
+            self._cancel_cover_reload()
+
+            @callback
+            def _reload(_now: datetime) -> None:
+                self._unsub_cover_reload = None
+                self._image_nonce += 1
+                self.async_write_ha_state()
+                self._controller.notify_listeners()
+
+            self._unsub_cover_reload = async_call_later(
+                self.hass, COVER_RELOAD_DELAY, _reload
+            )
         self.async_write_ha_state()
 
     # ------------------------------------------------------------ helpers
@@ -282,6 +319,15 @@ class ZoneMediaPlayer(RNETGateEntity, MediaPlayerEntity, RestoreEntity):
     def media_album_name(self) -> str | None:
         """Album of the metadata source."""
         return self._meta_attr("media_album_name", "album")
+
+    @property
+    def media_image_hash(self) -> str | None:
+        """Changes with the picture, the track and after a cover reload."""
+        ref = self.picture_reference()
+        if ref is None:
+            return None
+        key = f"{ref}|{self.media_title}|{self.media_artist}|{self.media_album_name}|{self._image_nonce}"
+        return hashlib.sha256(key.encode()).hexdigest()[:16]
 
     @property
     def media_image_url(self) -> str | None:
