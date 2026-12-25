@@ -38,6 +38,17 @@ class RNETGateData:
 type RNETGateConfigEntry = ConfigEntry[RNETGateData]
 
 
+def _device_kwargs(info: Any) -> dict[str, Any]:
+    """Keyword arguments for the device registry from a DeviceInfo.
+
+    Newer Home Assistant versions make DeviceInfo a dataclass (unpacking it is
+    deprecated, use as_dict()); older versions use a TypedDict.
+    """
+    if hasattr(info, "as_dict"):
+        return info.as_dict()
+    return dict(info)
+
+
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Register the services."""
     from .services import async_setup_services  # noqa: PLC0415
@@ -48,14 +59,21 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 async def async_setup_entry(hass: HomeAssistant, entry: RNETGateConfigEntry) -> bool:
     """Set up a controller from a config entry."""
-    from .entity import controller_device  # noqa: PLC0415 - avoid import cycle
+    from .entity import controller_device, zone_device  # noqa: PLC0415 - avoid import cycle
 
     controller = RNETController(hass, controller_settings(entry))
     entry.runtime_data = RNETGateData(controller, structural_options(dict(entry.options)))
-    # controller device first: zone devices refer to it via via_device
-    dr.async_get(hass).async_get_or_create(
-        config_entry_id=entry.entry_id, **controller_device(entry)
+    # controller device first, then the zone devices linked to it
+    registry = dr.async_get(hass)
+    parent = registry.async_get_or_create(
+        config_entry_id=entry.entry_id, **_device_kwargs(controller_device(entry))
     )
+    for zone in controller.settings.zones:
+        device = registry.async_get_or_create(
+            config_entry_id=entry.entry_id, **_device_kwargs(zone_device(entry, zone))
+        )
+        if device.via_device_id != parent.id:
+            registry.async_update_device(device.id, via_device_id=parent.id)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     await controller.async_start()
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))

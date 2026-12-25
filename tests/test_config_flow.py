@@ -90,3 +90,29 @@ async def test_reconfigure_adds_zone_and_keeps_options(hass: HomeAssistant, sock
         await hass.config_entries.async_unload(entry.entry_id)
     finally:
         await fake.stop()
+
+
+async def test_zone_devices_linked_to_controller(hass: HomeAssistant, socket_enabled) -> None:
+    """Zone devices hang below the controller device (via_device_id)."""
+    from homeassistant.helpers import device_registry as dr
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    fake = FakeController()
+    await fake.start()
+    try:
+        entry = MockConfigEntry(
+            domain=DOMAIN, title="Torre",
+            data={"name": "Torre", "host": "127.0.0.1", "port": fake.port, "controller_id": 1,
+                  "model": "cas44", "zone_count": 2, "source_count": 4},
+        )
+        entry.add_to_hass(hass)
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        registry = dr.async_get(hass)
+        parent = registry.async_get_device(identifiers={(DOMAIN, entry.entry_id)})
+        zone = registry.async_get_device(identifiers={(DOMAIN, f"{entry.entry_id}_zone_1")})
+        assert parent is not None and zone is not None
+        assert zone.via_device_id == parent.id
+        await hass.config_entries.async_unload(entry.entry_id)
+    finally:
+        await fake.stop()
