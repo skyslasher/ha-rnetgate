@@ -157,6 +157,42 @@ class RNETGateConfigFlow(ConfigFlow, domain=DOMAIN):
             description_placeholders={"model": MODEL_NAMES[self._data[CONF_MODEL]]},
         )
 
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Change connection, number of zones and sources; options are kept."""
+        entry = self._get_reconfigure_entry()
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            data = {
+                CONF_HOST: user_input[CONF_HOST],
+                CONF_PORT: int(user_input[CONF_PORT]),
+                CONF_ZONE_COUNT: int(user_input[CONF_ZONE_COUNT]),
+                CONF_SOURCE_COUNT: int(user_input[CONF_SOURCE_COUNT]),
+            }
+            unique_id = f"{data[CONF_HOST]}:{data[CONF_PORT]}:{entry.data[CONF_CONTROLLER_ID]}"
+            if unique_id != entry.unique_id:
+                await self.async_set_unique_id(unique_id)
+                self._abort_if_unique_id_configured()
+            if await _can_connect(data[CONF_HOST], data[CONF_PORT]):
+                return self.async_update_reload_and_abort(
+                    entry, unique_id=unique_id, data_updates=data
+                )
+            errors["base"] = "cannot_connect"
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_HOST): str,
+                vol.Required(CONF_PORT): _int_box(1, 65535),
+                vol.Required(CONF_ZONE_COUNT): _int_box(1, MAX_ZONES),
+                vol.Required(CONF_SOURCE_COUNT): _int_box(1, MAX_SOURCES),
+            }
+        )
+        return self.async_show_form(
+            step_id="reconfigure",
+            data_schema=self.add_suggested_values_to_schema(schema, user_input or dict(entry.data)),
+            errors=errors,
+        )
+
     @staticmethod
     @callback
     def async_get_options_flow(config_entry) -> RNETGateOptionsFlow:

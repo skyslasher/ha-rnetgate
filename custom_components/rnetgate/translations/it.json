@@ -27,13 +27,24 @@
           "source_count": "Numero di sorgenti",
           "relay_entity": "Relè di alimentazione (facoltativo)"
         }
+      },
+      "reconfigure": {
+        "title": "Riconfigura",
+        "description": "Connessione e numero di zone e sorgenti. Nomi, valori base e tutte le altre opzioni restano invariati. Le zone aggiunte compaiono con nomi provvisori; impostali in Configura → Zone.",
+        "data": {
+          "host": "Host",
+          "port": "Porta",
+          "zone_count": "Numero di zone",
+          "source_count": "Numero di sorgenti"
+        }
       }
     },
     "error": {
       "cannot_connect": "Impossibile connettersi al gateway seriale."
     },
     "abort": {
-      "already_configured": "Questo controller è già configurato."
+      "already_configured": "Questo controller è già configurato.",
+      "reconfigure_successful": "La configurazione è stata aggiornata."
     }
   },
   "options": {

@@ -27,13 +27,24 @@
           "source_count": "Number of sources",
           "relay_entity": "Power relay (optional)"
         }
+      },
+      "reconfigure": {
+        "title": "Reconfigure",
+        "description": "Connection and number of zones and sources. Names, defaults and all other options are kept. Added zones appear with default names; set them under Configure → Zones.",
+        "data": {
+          "host": "Host",
+          "port": "Port",
+          "zone_count": "Number of zones",
+          "source_count": "Number of sources"
+        }
       }
     },
     "error": {
       "cannot_connect": "Cannot connect to the serial gateway."
     },
     "abort": {
-      "already_configured": "This controller is already configured."
+      "already_configured": "This controller is already configured.",
+      "reconfigure_successful": "The configuration was updated."
     }
   },
   "options": {

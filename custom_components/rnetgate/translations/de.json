@@ -27,13 +27,24 @@
           "source_count": "Anzahl Quellen",
           "relay_entity": "Strom-Relais (optional)"
         }
+      },
+      "reconfigure": {
+        "title": "Neu konfigurieren",
+        "description": "Verbindung sowie Anzahl der Zonen und Quellen. Namen, Grundwerte und alle anderen Optionen bleiben erhalten. Neue Zonen erscheinen mit Platzhalternamen; benenne sie unter Konfigurieren → Zonen.",
+        "data": {
+          "host": "Host",
+          "port": "Port",
+          "zone_count": "Anzahl Zonen",
+          "source_count": "Anzahl Quellen"
+        }
       }
     },
     "error": {
       "cannot_connect": "Keine Verbindung zum seriellen Gateway."
     },
     "abort": {
-      "already_configured": "Dieser Controller ist bereits eingerichtet."
+      "already_configured": "Dieser Controller ist bereits eingerichtet.",
+      "reconfigure_successful": "Die Konfiguration wurde aktualisiert."
     }
   },
   "options": {
