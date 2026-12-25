@@ -17,6 +17,7 @@ The media player is the entity for dashboards (e.g. Kiosk Satellite):
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 from collections.abc import Callable
 from datetime import datetime
@@ -106,7 +107,10 @@ class ZoneMediaPlayer(RNETGateEntity, MediaPlayerEntity, RestoreEntity):
         self._zone_opts = zone_options(entry, zone)
         self._sources = {s: source_options(entry, s) for s in range(1, self._source_count + 1)}
         self._track_key: tuple[Any, ...] | None = None
-        self._image_nonce = 0
+        self._content_hash: str | None = None  # hash of the picture bytes
+        self._content_ref: str | None = None  # reference the hash belongs to
+        self._refresh_task: asyncio.Task[None] | None = None
+        self._refresh_again = False
         self._unsub_cover_reload: Callable[[], None] | None = None
 
     # ------------------------------------------------------------ lifecycle
@@ -134,6 +138,12 @@ class ZoneMediaPlayer(RNETGateEntity, MediaPlayerEntity, RestoreEntity):
                 async_track_state_change_event(self.hass, tracked, self._related_changed)
             )
         self.async_on_remove(self._cancel_cover_reload)
+        self.async_on_remove(self._controller.add_listener(self._check_picture))
+        self.async_on_remove(self._cancel_picture_refresh)
+
+    def _cancel_picture_refresh(self) -> None:
+        if self._refresh_task and not self._refresh_task.done():
+            self._refresh_task.cancel()
 
     def _cancel_cover_reload(self) -> None:
         if self._unsub_cover_reload:
@@ -142,30 +152,61 @@ class ZoneMediaPlayer(RNETGateEntity, MediaPlayerEntity, RestoreEntity):
 
     @callback
     def _related_changed(self, event: Event[EventStateChangedData]) -> None:
+        self._check_picture()
+        self.async_write_ha_state()
+
+    @callback
+    def _check_picture(self) -> None:
+        """On a new track or picture: compare the picture now and once more later.
+
+        shairport-sync keeps the cover file name for a new track and often
+        writes the new cover shortly after the title. The picture URL only
+        changes when the picture content really changes, so dashboards do not
+        reload (flicker) for an identical cover.
+        """
         key = (
             self.picture_reference(),
             self.media_title,
             self.media_artist,
             self.media_album_name,
         )
-        if key != self._track_key:
-            # new track: the cover file may have the same name, so force a new
-            # picture URL now and once more when the cover has been written
-            self._track_key = key
-            self._image_nonce += 1
-            self._cancel_cover_reload()
+        if key == self._track_key:
+            return
+        self._track_key = key
+        self._schedule_picture_refresh()
+        self._cancel_cover_reload()
 
-            @callback
-            def _reload(_now: datetime) -> None:
-                self._unsub_cover_reload = None
-                self._image_nonce += 1
-                self.async_write_ha_state()
-                self._controller.notify_listeners()
+        @callback
+        def _reload(_now: datetime) -> None:
+            self._unsub_cover_reload = None
+            self._schedule_picture_refresh()
 
-            self._unsub_cover_reload = async_call_later(
-                self.hass, COVER_RELOAD_DELAY, _reload
-            )
-        self.async_write_ha_state()
+        self._unsub_cover_reload = async_call_later(self.hass, COVER_RELOAD_DELAY, _reload)
+
+    @callback
+    def _schedule_picture_refresh(self) -> None:
+        if self._refresh_task and not self._refresh_task.done():
+            self._refresh_again = True
+            return
+        self._refresh_task = self.hass.async_create_background_task(
+            self._async_refresh_picture(), f"rnetgate cover {self.entity_id}"
+        )
+
+    async def _async_refresh_picture(self) -> None:
+        while True:
+            self._refresh_again = False
+            ref = self.picture_reference()
+            data = (await async_load_picture(self.hass, ref))[0] if ref else None
+            new = hashlib.sha256(data).hexdigest()[:16] if data else None
+            if new != self._content_hash or ref != self._content_ref:
+                changed = new != self._content_hash
+                self._content_hash = new
+                self._content_ref = ref
+                if changed:
+                    self.async_write_ha_state()
+                    self._controller.notify_listeners()
+            if not self._refresh_again:
+                return
 
     # ------------------------------------------------------------ helpers
 
@@ -322,12 +363,13 @@ class ZoneMediaPlayer(RNETGateEntity, MediaPlayerEntity, RestoreEntity):
 
     @property
     def media_image_hash(self) -> str | None:
-        """Changes with the picture, the track and after a cover reload."""
+        """Hash of the picture content; only changes when the picture changes."""
         ref = self.picture_reference()
         if ref is None:
             return None
-        key = f"{ref}|{self.media_title}|{self.media_artist}|{self.media_album_name}|{self._image_nonce}"
-        return hashlib.sha256(key.encode()).hexdigest()[:16]
+        if self._content_hash is not None:
+            return self._content_hash
+        return hashlib.sha256(ref.encode()).hexdigest()[:16]
 
     @property
     def media_image_url(self) -> str | None:
