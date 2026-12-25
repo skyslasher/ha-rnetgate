@@ -166,6 +166,9 @@
       },
       "turn_on_volume": {
         "name": "Volume di accensione"
+      },
+      "volume": {
+        "name": "Volume"
       }
     },
     "switch": {

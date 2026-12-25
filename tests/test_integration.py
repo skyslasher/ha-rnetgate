@@ -304,3 +304,22 @@ async def test_cover_url_follows_picture_content(hass: HomeAssistant, fake: Fake
     assert hass.states.get(player).attributes["entity_picture"] != first
     assert hass.states.get(image).state != cover_first
     await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_volume_number(hass: HomeAssistant, fake: FakeController) -> None:
+    """Volume slider: turn-on volume while off, zone volume while on."""
+    entry = await _setup_features(hass, fake)
+    number = "number.residenza_room_1_volume"
+    value = lambda: float(hass.states.get(number).state or "nan")  # noqa: E731
+    await _wait(lambda: hass.states.get(number).state not in ("unknown", "unavailable") and value() == 20)
+    await hass.services.async_call("number", "set_value", {"entity_id": number, "value": 40}, blocking=True)
+    await _wait(lambda: fake.zones[0]["turn_on"] == 20)
+    assert fake.zones[0]["power"] == 0
+    await hass.services.async_call(
+        "media_player", "turn_on", {"entity_id": "media_player.residenza_room_1"}, blocking=True
+    )
+    await _wait(lambda: fake.zones[0]["power"] == 1)
+    await hass.services.async_call("number", "set_value", {"entity_id": number, "value": 60}, blocking=True)
+    await _wait(lambda: fake.zones[0]["volume"] == 30)
+    await _wait(lambda: value() == 60)
+    await hass.config_entries.async_unload(entry.entry_id)
