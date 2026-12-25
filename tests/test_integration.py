@@ -28,7 +28,7 @@ from custom_components.rnetgate.const import (
 
 from .fake_controller import FakeController
 
-ZONE1 = "media_player.zimmer_1"
+ZONE1 = "media_player.residenza_room_1"
 
 
 async def _wait(cond, timeout: float = 5.0) -> None:
@@ -207,22 +207,22 @@ async def test_source_lock(hass: HomeAssistant, fake: FakeController) -> None:
     entry = await _setup_features(hass, fake)
     lock = "switch.residenza_lock_tv_room_1"
     assert hass.states.get(lock).state == "on"
-    assert "TV Room 1" in hass.states.get("media_player.room_1").attributes["source_list"]
-    assert "TV Room 1" not in hass.states.get("media_player.salon").attributes["source_list"]
+    assert "TV Room 1" in hass.states.get("media_player.residenza_room_1").attributes["source_list"]
+    assert "TV Room 1" not in hass.states.get("media_player.residenza_salon").attributes["source_list"]
     with pytest.raises(ServiceValidationError):
         await hass.services.async_call(
             "media_player", "select_source",
-            {"entity_id": "media_player.salon", "source": "TV Room 1"}, blocking=True,
+            {"entity_id": "media_player.residenza_salon", "source": "TV Room 1"}, blocking=True,
         )
     await hass.services.async_call("switch", "turn_off", {"entity_id": lock}, blocking=True)
     await hass.async_block_till_done()
-    assert "TV Room 1" in hass.states.get("media_player.salon").attributes["source_list"]
+    assert "TV Room 1" in hass.states.get("media_player.residenza_salon").attributes["source_list"]
 
     # Salon plays TV Room 1, then the lock is switched on again -> back to its default source
-    await hass.services.async_call("media_player", "turn_on", {"entity_id": "media_player.salon"}, blocking=True)
+    await hass.services.async_call("media_player", "turn_on", {"entity_id": "media_player.residenza_salon"}, blocking=True)
     await hass.services.async_call(
         "media_player", "select_source",
-        {"entity_id": "media_player.salon", "source": "TV Room 1"}, blocking=True,
+        {"entity_id": "media_player.residenza_salon", "source": "TV Room 1"}, blocking=True,
     )
     await _wait(lambda: fake.zones[2]["source"] == 0)
     await hass.services.async_call("switch", "turn_on", {"entity_id": lock}, blocking=True)
@@ -239,14 +239,14 @@ async def test_defaults_metadata_activity(hass: HomeAssistant, fake: FakeControl
     )
     await _wait(lambda: fake.zones[0]["bass"] == 14 and fake.zones[0]["turn_on"] == 15)
     await _wait(lambda: fake.zones[0]["loudness"] == 0)
-    assert hass.states.get("media_player.room_1").attributes["selected_source"] == "AirPlay 1"
+    assert hass.states.get("media_player.residenza_room_1").attributes["selected_source"] == "AirPlay 1"
 
     # shairport-sync style sensor provides the metadata while AirPlay 1 plays
-    await hass.services.async_call("media_player", "turn_on", {"entity_id": "media_player.room_1"}, blocking=True)
+    await hass.services.async_call("media_player", "turn_on", {"entity_id": "media_player.residenza_room_1"}, blocking=True)
     await _wait(lambda: fake.zones[0]["power"] == 1 and fake.zones[0]["source"] == 4)
     hass.states.async_set("sensor.airplay_residenza_1", "playing", {"title": "Song", "artist": "Band"})
-    await _wait(lambda: hass.states.get("media_player.room_1").state == "playing")
-    state = hass.states.get("media_player.room_1")
+    await _wait(lambda: hass.states.get("media_player.residenza_room_1").state == "playing")
+    state = hass.states.get("media_player.residenza_room_1")
     assert state.attributes["media_title"] == "Song"
     assert state.attributes["media_artist"] == "Band"
     assert hass.states.get("sensor.residenza_last_activity").state not in ("unknown", None)

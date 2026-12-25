@@ -17,14 +17,13 @@ from homeassistant.util import dt as dt_util
 from . import RNETGateConfigEntry
 from . import protocol as p
 from .const import (
-    CONF_DEFAULT_LANGUAGE,
     CONF_LOCK_ZONES,
     CONF_MIN_UNLOCK,
     CONF_RELOCK_TIME,
     name_key,
 )
 from .entity import RNETGateEntity, RNETGateZoneEntity, controller_device
-from .settings import option, source_options
+from .settings import source_options
 
 
 async def async_setup_entry(
@@ -124,8 +123,7 @@ class SourceLockSwitch(RNETGateEntity, SwitchEntity, RestoreEntity):
         super().__init__(entry)
         self._source = source
         opts = source_options(entry, source)
-        lang = option(entry, CONF_DEFAULT_LANGUAGE)
-        self._attr_translation_placeholders = {"source": opts[name_key(lang)]}
+        self._attr_translation_placeholders = {"source": opts[name_key("en")]}
         self._attr_unique_id = f"{entry.entry_id}_source_{source}_lock"
         self._attr_device_info = controller_device(entry)
         self._relock_time = opts.get(CONF_RELOCK_TIME) or ""

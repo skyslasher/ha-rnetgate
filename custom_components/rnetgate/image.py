@@ -8,10 +8,10 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
 from . import RNETGateConfigEntry
-from .const import CONF_DEFAULT_LANGUAGE, CONF_HIDDEN, name_key
+from .const import CONF_HIDDEN, name_key
 from .entity import RNETGateEntity, RNETGateZoneEntity, controller_device
 from .pictures import async_load_picture, picture_ref
-from .settings import option, source_options
+from .settings import source_options
 
 
 async def async_setup_entry(
@@ -42,9 +42,8 @@ class SourcePictureImage(RNETGateEntity, ImageEntity):
         RNETGateEntity.__init__(self, entry)
         ImageEntity.__init__(self, hass)
         self._ref = picture_ref(source_options(entry, source))
-        lang = option(entry, CONF_DEFAULT_LANGUAGE)
         self._attr_translation_placeholders = {
-            "source": source_options(entry, source)[name_key(lang)]
+            "source": source_options(entry, source)[name_key("en")]
         }
         self._attr_unique_id = f"{entry.entry_id}_source_{source}_picture"
         self._attr_device_info = controller_device(entry)

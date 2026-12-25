@@ -31,6 +31,10 @@ built-in `russound_rnet` integration can only switch zone 1 on an MCA-C5.
 
 ### Entities
 
+Entity ids and device names are always built from the English names
+(controller title, English zone and source names), independent of the
+language shown in the dashboards.
+
 Per controller:
 
 | Entity | Description |
@@ -46,7 +50,7 @@ Per zone:
 
 | Entity | Description |
 |---|---|
-| `media_player.<zone>` | The dashboard entity, see below |
+| `media_player.<controller>_<zone>` | The dashboard entity, see below |
 | `number.<device>_bass`, `_treble`, `_balance` | −10 … +10 |
 | `number.<device>_turn_on_volume` | 0 … 100 % |
 | `switch.<device>_loudness` | Loudness |

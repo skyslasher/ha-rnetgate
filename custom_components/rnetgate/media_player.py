@@ -207,6 +207,11 @@ class ZoneMediaPlayer(RNETGateEntity, MediaPlayerEntity, RestoreEntity):
         return self._zone_opts[name_key(self._lang)]
 
     @property
+    def suggested_object_id(self) -> str:
+        """Entity id from the English names: media_player.<controller>_<zone>."""
+        return f"{self._entry.title} {self._zone_opts[name_key('en')]}"
+
+    @property
     def available(self) -> bool:
         """Zones are never shown as unavailable."""
         return True

@@ -7,7 +7,6 @@ from homeassistant.helpers.entity import Entity
 
 from . import RNETGateConfigEntry
 from .const import (
-    CONF_DEFAULT_LANGUAGE,
     CONF_MODEL,
     DOMAIN,
     MODEL_NAMES,
@@ -15,7 +14,7 @@ from .const import (
     name_key,
 )
 from .controller import RNETController, ZoneState
-from .settings import option, zone_options
+from .settings import zone_options
 
 
 def controller_device(entry: RNETGateConfigEntry) -> DeviceInfo:
@@ -29,11 +28,10 @@ def controller_device(entry: RNETGateConfigEntry) -> DeviceInfo:
 
 
 def zone_device(entry: RNETGateConfigEntry, zone: int) -> DeviceInfo:
-    """Device of a zone (named in the default language)."""
-    lang = option(entry, CONF_DEFAULT_LANGUAGE)
+    """Device of a zone (English name, so entity ids are English)."""
     return DeviceInfo(
         identifiers={(DOMAIN, f"{entry.entry_id}_zone_{zone}")},
-        name=f"{entry.title} {zone_options(entry, zone)[name_key(lang)]}",
+        name=f"{entry.title} {zone_options(entry, zone)[name_key('en')]}",
         manufacturer="Russound",
         model=f"{MODEL_NAMES.get(entry.data.get(CONF_MODEL, MODEL_OTHER))} zone {zone}",
         via_device=(DOMAIN, entry.entry_id),
