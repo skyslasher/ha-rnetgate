@@ -64,6 +64,7 @@ BASE_FEATURES = (
     | MediaPlayerEntityFeature.TURN_OFF
     | MediaPlayerEntityFeature.SELECT_SOURCE
     | MediaPlayerEntityFeature.VOLUME_SET
+    | MediaPlayerEntityFeature.VOLUME_MUTE
     | MediaPlayerEntityFeature.VOLUME_STEP
 )
 TRANSPORT_FEATURES = (
@@ -73,6 +74,7 @@ TRANSPORT_FEATURES = (
     | MediaPlayerEntityFeature.PREVIOUS_TRACK
 )
 ATTR_PRESELECTED = "preselected_source_id"
+ATTR_MUTED_VOLUME = "muted_volume"
 ICONS = {POWER_OFF: "mdi:speaker-off", POWER_STARTING: "mdi:timer-sand", POWER_ON: "mdi:speaker"}
 ACTIVE_STATES = (STATE_PLAYING, STATE_PAUSED)
 # shairport-sync may write the new cover shortly after the new title
@@ -128,6 +130,9 @@ class ZoneMediaPlayer(RNETGateEntity, MediaPlayerEntity, RestoreEntity):
                 and self._controller.preselected.get(self._zone) is None
             ):
                 self._controller.preselected[self._zone] = pre
+            muted = last.attributes.get(ATTR_MUTED_VOLUME)
+            if isinstance(muted, (int, float)) and not self._controller.is_muted(self._zone):
+                self._controller.restore_mute(self._zone, round(muted * p.VOLUME_MAX))
         tracked = [
             o[CONF_METADATA_ENTITY] for o in self._sources.values() if o[CONF_METADATA_ENTITY]
         ]
@@ -267,7 +272,10 @@ class ZoneMediaPlayer(RNETGateEntity, MediaPlayerEntity, RestoreEntity):
 
     def _display_volume(self) -> float | None:
         state = self._controller.zones[self._zone]
-        raw = state.volume if self._running else state.turn_on_volume
+        if not self._running:
+            raw = state.turn_on_volume
+        else:
+            raw = self._controller.muted.get(self._zone, state.volume)
         return None if raw is None else raw / p.VOLUME_MAX
 
     def picture_reference(self) -> str | None:
@@ -342,6 +350,11 @@ class ZoneMediaPlayer(RNETGateEntity, MediaPlayerEntity, RestoreEntity):
         return self._display_volume()
 
     @property
+    def is_volume_muted(self) -> bool:
+        """Muted (volume 0 with the previous volume remembered)."""
+        return self._running and self._controller.is_muted(self._zone)
+
+    @property
     def media_content_type(self) -> MediaType | None:
         """Music while metadata is available."""
         return MediaType.MUSIC if self.media_title else None
@@ -402,6 +415,9 @@ class ZoneMediaPlayer(RNETGateEntity, MediaPlayerEntity, RestoreEntity):
             if state.turn_on_volume is None
             else state.turn_on_volume / p.VOLUME_MAX,
             "language": self._lang,
+            ATTR_MUTED_VOLUME: None
+            if (muted := self._controller.muted.get(self._zone)) is None
+            else muted / p.VOLUME_MAX,
         }
 
     # ------------------------------------------------------------ commands
@@ -437,6 +453,10 @@ class ZoneMediaPlayer(RNETGateEntity, MediaPlayerEntity, RestoreEntity):
             await self._controller.async_set_volume(self._zone, raw)
         else:
             await self._controller.async_set_user_value(self._zone, p.P_TURN_ON_VOLUME, raw)
+
+    async def async_mute_volume(self, mute: bool) -> None:
+        """Mute or unmute a running zone."""
+        await self._controller.async_mute(self._zone, mute)
 
     async def _forward(self, service: str) -> None:
         meta = self._metadata_state()

@@ -126,6 +126,8 @@ class RNETController:
         self._last_status: str | None = None
         self.transport_controls = False  # set by the transport controls switch
         self.preselected: dict[int, int | None] = {z: None for z in settings.zones}
+        # zone -> volume (raw 0..50) to restore; present only while muted
+        self.muted: dict[int, int] = {}
         # source -> locked; only sources with lock enabled are present
         self.locks: dict[int, bool] = {
             s: True
@@ -678,6 +680,7 @@ class RNETController:
             state.power, state.source, state.volume, state.bass, state.treble,
             state.balance, state.loudness, state.turn_on_volume,
         )
+        self._check_mute(zone)
         return before != after
 
     def _apply_event(self, frame: p.Frame) -> bool:
@@ -688,17 +691,60 @@ class RNETController:
                 new = frame.event_ts != 0
                 if state.power != new:
                     state.power = new
+                    self._check_mute(zone)
                     return True
         elif frame.event_id == p.EV_VOLUME:
             zone = frame.event_data + 1
             state = self.zones.get(zone)
             if state is not None and state.volume != frame.event_ts:
                 state.volume = frame.event_ts
+                self._check_mute(zone)
                 return True
         elif frame.event_id == p.EV_SOURCE:
             zone = frame.target[1] + 1 if frame.target else None
             self._schedule_zone_refresh(zone if zone in self.zones else None)
         return False
+
+    def _check_mute(self, zone: int) -> None:
+        """End a mute when the zone is off or its volume was changed elsewhere."""
+        if zone not in self.muted:
+            return
+        state = self.zones[zone]
+        if state.power is False or (state.volume is not None and state.volume != 0):
+            del self.muted[zone]
+
+    def is_muted(self, zone: int) -> bool:
+        """True while the zone is muted."""
+        return zone in self.muted
+
+    def restore_mute(self, zone: int, volume: int) -> None:
+        """Restore a mute after a restart (unless the zone is known to be unmuted)."""
+        state = self.zones[zone]
+        if state.power is False or (state.volume is not None and state.volume != 0):
+            return
+        self.muted[zone] = max(0, min(p.VOLUME_MAX, volume))
+
+    async def async_mute(self, zone: int, mute: bool) -> None:
+        """Mute (volume 0, remembering the volume) or unmute (restore it).
+
+        RNET only knows mute as a toggle key without readable status, so the
+        integration mutes by volume and keeps the state itself.
+        """
+        self.touch()
+        state = self.zones[zone]
+        if mute:
+            if zone in self.muted or not self._ready or not state.power:
+                return
+            self.muted[zone] = state.volume or 0
+            await self._send_volume(zone, 0)
+        else:
+            volume = self.muted.pop(zone, None)
+            if volume is None:
+                return
+            if self._ready and state.power:
+                await self._send_volume(zone, volume)
+            else:
+                self._notify()
 
     # ------------------------------------------------------------ commands
 
@@ -753,6 +799,7 @@ class RNETController:
         """Switch a zone off."""
         self.touch()
         self._pending_on.pop(zone, None)
+        self.muted.pop(zone, None)
         if self._ready:
             self._send(p.power(self.settings.controller_id, zone, False))
             self.zones[zone].power = False
@@ -776,6 +823,10 @@ class RNETController:
         self.touch()
         if not self._ready:
             return
+        self.muted.pop(zone, None)  # changing the volume ends a mute
+        await self._send_volume(zone, volume)
+
+    async def _send_volume(self, zone: int, volume: int) -> None:
         volume = max(0, min(p.VOLUME_MAX, volume))
         self._send(p.set_volume(self.settings.controller_id, zone, volume))
         self.zones[zone].volume = volume

@@ -36,6 +36,7 @@ async def async_setup_entry(
     entities: list[SwitchEntity] = [
         LoudnessSwitch(entry, zone) for zone in controller.settings.zones
     ]
+    entities += [MuteSwitch(entry, zone) for zone in controller.settings.zones]
     entities.append(TransportControlsSwitch(entry))
     entities += [SourceLockSwitch(entry, source) for source in controller.locks]
     async_add_entities(entities)
@@ -63,6 +64,29 @@ class LoudnessSwitch(RNETGateZoneEntity, SwitchEntity):
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Disable loudness."""
         await self._controller.async_set_user_value(self._zone, p.P_LOUDNESS, 0)
+
+
+class MuteSwitch(RNETGateZoneEntity, SwitchEntity):
+    """Mute of a zone (volume 0, previous volume restored on unmute)."""
+
+    _attr_icon = "mdi:volume-off"
+
+    def __init__(self, entry: RNETGateConfigEntry, zone: int) -> None:
+        """Initialize the switch."""
+        super().__init__(entry, zone, "mute")
+
+    @property
+    def is_on(self) -> bool:
+        """Muted."""
+        return bool(self.zone_state.power) and self._controller.is_muted(self._zone)
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Mute."""
+        await self._controller.async_mute(self._zone, True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Unmute."""
+        await self._controller.async_mute(self._zone, False)
 
 
 class TransportControlsSwitch(RNETGateEntity, SwitchEntity, RestoreEntity):
