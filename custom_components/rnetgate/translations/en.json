@@ -1,0 +1,162 @@
+{
+  "title": "RNETGate",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Russound controller",
+        "description": "Connection to the serial gateway (e.g. ser2net in raw TCP mode, 19200 8N1) that the controller's RS-232 port (RNET mode) is attached to.",
+        "data": {
+          "name": "Name",
+          "host": "Host",
+          "port": "Port",
+          "model": "Model",
+          "controller_id": "Controller ID"
+        },
+        "data_description": {
+          "name": "Shown as device name, e.g. Residenza.",
+          "host": "Host of the serial gateway.",
+          "port": "TCP port of the serial gateway for this controller.",
+          "controller_id": "Controller ID on the RNET bus (1 for a single controller)."
+        }
+      },
+      "layout": {
+        "title": "Zones and sources",
+        "description": "Defaults for the {model}. The relay is optional: if set, the controller is treated as off while the relay is off, the relay is switched on when a zone is turned on, and boot detection starts when the relay turns on.",
+        "data": {
+          "zone_count": "Number of zones",
+          "source_count": "Number of sources",
+          "relay_entity": "Power relay (optional)"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Cannot connect to the serial gateway."
+    },
+    "abort": {
+      "already_configured": "This controller is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "RNETGate",
+        "description": "What do you want to change?",
+        "menu_options": {
+          "general": "General: relay, language, boot detection",
+          "zone_select": "Zones",
+          "source_select": "Sources",
+          "save": "Save and close"
+        }
+      },
+      "general": {
+        "title": "General",
+        "description": "Boot detection: after the relay turns on, the controller is probed from the start delay on at the poll interval. The first valid answer means it is ready; no answer within the boot timeout means boot error. Repair attempts switch the relay off and on again.",
+        "data": {
+          "relay_entity": "Power relay (optional)",
+          "language_entity": "Language entity (optional)",
+          "default_language": "Default language",
+          "poll_start": "Start delay after relay on",
+          "poll_interval": "Poll interval",
+          "boot_timeout": "Boot timeout",
+          "boot_retries": "Repair attempts (relay off/on)"
+        },
+        "data_description": {
+          "language_entity": "Entity whose state starts with de, en or it, e.g. from the booking calendar."
+        }
+      },
+      "zone_select": {
+        "title": "Select zone",
+        "data": {
+          "zone": "Zone"
+        }
+      },
+      "zone": {
+        "title": "Zone {zone}",
+        "description": "Display names per language. Disabled zones get no entities.",
+        "data": {
+          "enabled": "Enabled",
+          "name_de": "Name (German)",
+          "name_en": "Name (English)",
+          "name_it": "Name (Italian)"
+        }
+      },
+      "source_select": {
+        "title": "Select source",
+        "data": {
+          "source": "Source"
+        }
+      },
+      "source": {
+        "title": "Source {source}",
+        "description": "Display names per language, visibility, default picture and an optional media player that provides title, artist and cover (e.g. an AirPlay receiver).",
+        "data": {
+          "name_de": "Name (German)",
+          "name_en": "Name (English)",
+          "name_it": "Name (Italian)",
+          "hidden": "Hidden in the source list",
+          "picture": "Default picture URL",
+          "metadata_entity": "Metadata media player (optional)"
+        },
+        "data_description": {
+          "picture": "E.g. /local/rnetgate/tv.png"
+        }
+      }
+    }
+  },
+  "selector": {
+    "model": {
+      "options": {
+        "mca_c5": "MCA-C5",
+        "cas44": "CAS4.4",
+        "cav66": "CAV6.6",
+        "caa66": "CAA6.6",
+        "cam66": "CAM6.6",
+        "other": "Other RNET controller"
+      }
+    },
+    "default_language": {
+      "options": {
+        "de": "German",
+        "en": "English",
+        "it": "Italian"
+      }
+    }
+  },
+  "entity": {
+    "number": {
+      "bass": {
+        "name": "Bass"
+      },
+      "treble": {
+        "name": "Treble"
+      },
+      "balance": {
+        "name": "Balance"
+      },
+      "turn_on_volume": {
+        "name": "Turn-on volume"
+      }
+    },
+    "switch": {
+      "loudness": {
+        "name": "Loudness"
+      },
+      "transport_controls": {
+        "name": "Transport controls"
+      }
+    },
+    "sensor": {
+      "status": {
+        "name": "Status",
+        "state": {
+          "off": "Off",
+          "booting": "Booting",
+          "standby": "Standby",
+          "on": "On",
+          "boot_error": "Boot error",
+          "disconnected": "Disconnected"
+        }
+      }
+    }
+  }
+}

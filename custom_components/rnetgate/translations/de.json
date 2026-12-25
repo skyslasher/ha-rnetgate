@@ -1,0 +1,162 @@
+{
+  "title": "RNETGate",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Russound-Controller",
+        "description": "Verbindung zum seriellen Gateway (z. B. ser2net im Raw-TCP-Modus, 19200 8N1), an dem der RS-232-Port des Controllers (RNET-Modus) hängt.",
+        "data": {
+          "name": "Name",
+          "host": "Host",
+          "port": "Port",
+          "model": "Modell",
+          "controller_id": "Controller-ID"
+        },
+        "data_description": {
+          "name": "Wird als Gerätename angezeigt, z. B. Residenza.",
+          "host": "Host des seriellen Gateways.",
+          "port": "TCP-Port des seriellen Gateways für diesen Controller.",
+          "controller_id": "Controller-ID am RNET-Bus (1 bei einem einzelnen Controller)."
+        }
+      },
+      "layout": {
+        "title": "Zonen und Quellen",
+        "description": "Vorgaben für den {model}. Das Relais ist optional: Ist es gesetzt, gilt der Controller bei ausgeschaltetem Relais als aus, das Relais wird beim Einschalten einer Zone mit eingeschaltet, und die Boot-Erkennung startet mit dem Einschalten des Relais.",
+        "data": {
+          "zone_count": "Anzahl Zonen",
+          "source_count": "Anzahl Quellen",
+          "relay_entity": "Strom-Relais (optional)"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Keine Verbindung zum seriellen Gateway."
+    },
+    "abort": {
+      "already_configured": "Dieser Controller ist bereits eingerichtet."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "RNETGate",
+        "description": "Was möchtest du ändern?",
+        "menu_options": {
+          "general": "Allgemein: Relais, Sprache, Boot-Erkennung",
+          "zone_select": "Zonen",
+          "source_select": "Quellen",
+          "save": "Speichern und schließen"
+        }
+      },
+      "general": {
+        "title": "Allgemein",
+        "description": "Boot-Erkennung: Nach dem Einschalten des Relais wird der Controller ab der Startverzögerung im Abfrageintervall abgefragt. Die erste gültige Antwort bedeutet „bereit“, keine Antwort innerhalb des Boot-Timeouts bedeutet Boot-Fehler. Reparaturversuche schalten das Relais aus und wieder ein.",
+        "data": {
+          "relay_entity": "Strom-Relais (optional)",
+          "language_entity": "Sprach-Entität (optional)",
+          "default_language": "Standardsprache",
+          "poll_start": "Startverzögerung nach Relais-Ein",
+          "poll_interval": "Abfrageintervall",
+          "boot_timeout": "Boot-Timeout",
+          "boot_retries": "Reparaturversuche (Relais aus/ein)"
+        },
+        "data_description": {
+          "language_entity": "Entität, deren Zustand mit de, en oder it beginnt, z. B. aus dem Buchungskalender."
+        }
+      },
+      "zone_select": {
+        "title": "Zone wählen",
+        "data": {
+          "zone": "Zone"
+        }
+      },
+      "zone": {
+        "title": "Zone {zone}",
+        "description": "Anzeigenamen je Sprache. Deaktivierte Zonen erhalten keine Entitäten.",
+        "data": {
+          "enabled": "Aktiv",
+          "name_de": "Name (Deutsch)",
+          "name_en": "Name (Englisch)",
+          "name_it": "Name (Italienisch)"
+        }
+      },
+      "source_select": {
+        "title": "Quelle wählen",
+        "data": {
+          "source": "Quelle"
+        }
+      },
+      "source": {
+        "title": "Quelle {source}",
+        "description": "Anzeigenamen je Sprache, Sichtbarkeit, Standardbild und optional ein Media Player, der Titel, Künstler und Cover liefert (z. B. ein AirPlay-Empfänger).",
+        "data": {
+          "name_de": "Name (Deutsch)",
+          "name_en": "Name (Englisch)",
+          "name_it": "Name (Italienisch)",
+          "hidden": "In der Quellenliste ausblenden",
+          "picture": "URL des Standardbilds",
+          "metadata_entity": "Metadaten-Media-Player (optional)"
+        },
+        "data_description": {
+          "picture": "Z. B. /local/rnetgate/tv.png"
+        }
+      }
+    }
+  },
+  "selector": {
+    "model": {
+      "options": {
+        "mca_c5": "MCA-C5",
+        "cas44": "CAS4.4",
+        "cav66": "CAV6.6",
+        "caa66": "CAA6.6",
+        "cam66": "CAM6.6",
+        "other": "Anderer RNET-Controller"
+      }
+    },
+    "default_language": {
+      "options": {
+        "de": "Deutsch",
+        "en": "Englisch",
+        "it": "Italienisch"
+      }
+    }
+  },
+  "entity": {
+    "number": {
+      "bass": {
+        "name": "Bass"
+      },
+      "treble": {
+        "name": "Höhen"
+      },
+      "balance": {
+        "name": "Balance"
+      },
+      "turn_on_volume": {
+        "name": "Einschaltlautstärke"
+      }
+    },
+    "switch": {
+      "loudness": {
+        "name": "Loudness"
+      },
+      "transport_controls": {
+        "name": "Transportsteuerung"
+      }
+    },
+    "sensor": {
+      "status": {
+        "name": "Status",
+        "state": {
+          "off": "Aus",
+          "booting": "Startet",
+          "standby": "Standby",
+          "on": "An",
+          "boot_error": "Boot-Fehler",
+          "disconnected": "Keine Verbindung"
+        }
+      }
+    }
+  }
+}

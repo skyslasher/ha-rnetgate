@@ -1,0 +1,159 @@
+"""End-to-end tests against a simulated controller."""
+
+from __future__ import annotations
+
+import asyncio
+
+import pytest
+from homeassistant.const import CONF_HOST, CONF_NAME, CONF_PORT
+from homeassistant.core import HomeAssistant
+from homeassistant.setup import async_setup_component
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.rnetgate.const import (
+    CONF_BOOT_TIMEOUT,
+    CONF_CONTROLLER_ID,
+    CONF_LANGUAGE_ENTITY,
+    CONF_MODEL,
+    CONF_POLL_INTERVAL,
+    CONF_POLL_START,
+    CONF_RELAY_ENTITY,
+    CONF_SOURCE_COUNT,
+    CONF_SOURCES,
+    CONF_ZONE_COUNT,
+    CONF_ZONES,
+    DOMAIN,
+)
+
+from .fake_controller import FakeController
+
+ZONE1 = "media_player.zimmer_1"
+
+
+async def _wait(cond, timeout: float = 5.0) -> None:
+    end = asyncio.get_running_loop().time() + timeout
+    while not cond():
+        if asyncio.get_running_loop().time() > end:
+            raise AssertionError("condition not met")
+        await asyncio.sleep(0.05)
+
+
+@pytest.fixture
+async def fake(socket_enabled):
+    controller = FakeController()
+    await controller.start()
+    yield controller
+    await controller.stop()
+
+
+async def _setup(hass: HomeAssistant, fake: FakeController, relay: bool) -> MockConfigEntry:
+    options = {
+        CONF_POLL_START: 0.2,
+        CONF_POLL_INTERVAL: 0.2,
+        CONF_BOOT_TIMEOUT: 3,
+        CONF_LANGUAGE_ENTITY: "input_select.language",
+        CONF_ZONES: {"1": {"enabled": True, "name_de": "Zimmer 1", "name_en": "Room 1", "name_it": "Camera 1"}},
+        CONF_SOURCES: {
+            "5": {"hidden": False, "name_de": "AirPlay 1", "name_en": "AirPlay 1", "name_it": "AirPlay 1",
+                  "picture": "/local/airplay.png", "metadata_entity": ""},
+            "3": {"hidden": True, "name_de": "TV Salon", "name_en": "TV Salon", "name_it": "TV Salon",
+                  "picture": "", "metadata_entity": ""},
+        },
+    }
+    if relay:
+        options[CONF_RELAY_ENTITY] = "input_boolean.relay"
+    assert await async_setup_component(
+        hass, "input_boolean", {"input_boolean": {"relay": {"initial": False}}}
+    )
+    assert await async_setup_component(
+        hass, "input_select",
+        {"input_select": {"language": {"options": ["de", "en", "it"], "initial": "de"}}},
+    )
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Residenza",
+        data={CONF_NAME: "Residenza", CONF_HOST: "127.0.0.1", CONF_PORT: fake.port,
+              CONF_CONTROLLER_ID: 1, CONF_MODEL: "mca_c5", CONF_ZONE_COUNT: 8, CONF_SOURCE_COUNT: 8},
+        options=options,
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    return entry
+
+
+async def test_relay_off_zone_off_then_turn_on(hass: HomeAssistant, fake: FakeController) -> None:
+    """Relay off: zone off and available; turn on powers relay, boots, switches zone on."""
+    entry = await _setup(hass, fake, relay=True)
+    controller = entry.runtime_data.controller
+    state = hass.states.get(ZONE1)
+    assert state.state == "off"
+    assert state.attributes["controller_status"] == "off"
+    assert "TV Salon" not in state.attributes["source_list"]
+
+    # pre-select a source while off: not sent to the controller
+    await hass.services.async_call(
+        "media_player", "select_source", {"entity_id": ZONE1, "source": "AirPlay 1"}, blocking=True
+    )
+    assert hass.states.get(ZONE1).attributes["selected_source"] == "AirPlay 1"
+
+    await hass.services.async_call("media_player", "turn_on", {"entity_id": ZONE1}, blocking=True)
+    assert hass.states.get("input_boolean.relay").state == "on"
+    await _wait(lambda: controller.ready and fake.zones[0]["power"] == 1)
+    await _wait(lambda: hass.states.get(ZONE1).state == "on")
+    await _wait(lambda: fake.zones[0]["source"] == 4)  # AirPlay 1 = source 5
+    await _wait(lambda: hass.states.get(ZONE1).attributes.get("source") == "AirPlay 1")
+    state = hass.states.get(ZONE1)
+    assert state.attributes["source"] == "AirPlay 1"
+    assert state.attributes["entity_picture"] == "/local/airplay.png"
+    assert state.attributes["power_state"] == "on"
+    # other zones were not switched (zone taken from the source address)
+    assert all(fake.zones[z]["power"] == 0 for z in range(1, 8))
+
+    # relay off: zone shown off immediately
+    await hass.services.async_call("input_boolean", "turn_off", {"entity_id": "input_boolean.relay"}, blocking=True)
+    await hass.async_block_till_done()
+    assert hass.states.get(ZONE1).state == "off"
+    assert hass.states.get("sensor.residenza_status").state == "off"
+    await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_without_relay_volume_language_and_settings(hass: HomeAssistant, fake: FakeController) -> None:
+    """No relay: ready at start; volume while off sets the turn-on volume; names follow language."""
+    entry = await _setup(hass, fake, relay=False)
+    controller = entry.runtime_data.controller
+    await _wait(lambda: controller.ready)
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.residenza_status").state == "standby"
+    assert hass.states.get(ZONE1).attributes["friendly_name"] == "Zimmer 1"
+
+    await hass.services.async_call(
+        "media_player", "volume_set", {"entity_id": ZONE1, "volume_level": 0.3}, blocking=True
+    )
+    await _wait(lambda: fake.zones[0]["turn_on"] == 15)
+    assert fake.zones[0]["power"] == 0
+
+    await hass.services.async_call(
+        "input_select", "select_option", {"entity_id": "input_select.language", "option": "it"}, blocking=True
+    )
+    await hass.async_block_till_done()
+    assert hass.states.get(ZONE1).attributes["friendly_name"] == "Camera 1"
+
+    await hass.services.async_call(
+        "number", "set_value", {"entity_id": "number.residenza_room_1_bass", "value": 3}, blocking=True
+    )
+    await _wait(lambda: fake.zones[0]["bass"] == 13)
+    await hass.services.async_call(
+        "switch", "turn_off", {"entity_id": "switch.residenza_room_1_loudness"}, blocking=True
+    )
+    await _wait(lambda: fake.zones[0]["loudness"] == 0)
+    await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_boot_error_when_unresponsive(hass: HomeAssistant, fake: FakeController) -> None:
+    """No answer within the boot timeout: boot error."""
+    fake.responsive = False
+    entry = await _setup(hass, fake, relay=False)
+    await _wait(lambda: hass.states.get("sensor.residenza_status").state == "boot_error", timeout=8)
+    fake.responsive = True
+    await hass.config_entries.async_unload(entry.entry_id)
