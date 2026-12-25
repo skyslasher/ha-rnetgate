@@ -180,6 +180,9 @@
       },
       "source_lock": {
         "name": "Blocco {source}"
+      },
+      "mute": {
+        "name": "Muto"
       }
     },
     "sensor": {

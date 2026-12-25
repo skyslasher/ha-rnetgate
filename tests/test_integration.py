@@ -323,3 +323,43 @@ async def test_volume_number(hass: HomeAssistant, fake: FakeController) -> None:
     await _wait(lambda: fake.zones[0]["volume"] == 30)
     await _wait(lambda: value() == 60)
     await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_mute(hass: HomeAssistant, fake: FakeController) -> None:
+    """Mute sets volume 0 and restores it; a volume change ends the mute."""
+    entry = await _setup_features(hass, fake)
+    player = "media_player.residenza_room_1"
+    switch = "switch.residenza_room_1_mute"
+    await hass.services.async_call("media_player", "turn_on", {"entity_id": player}, blocking=True)
+    await _wait(lambda: fake.zones[0]["power"] == 1)
+    await hass.services.async_call(
+        "media_player", "volume_set", {"entity_id": player, "volume_level": 0.5}, blocking=True
+    )
+    await _wait(lambda: fake.zones[0]["volume"] == 25)
+    await hass.services.async_call(
+        "media_player", "volume_mute", {"entity_id": player, "is_volume_muted": True}, blocking=True
+    )
+    await _wait(lambda: fake.zones[0]["volume"] == 0)
+    await _wait(lambda: hass.states.get(switch).state == "on")
+    state = hass.states.get(player)
+    assert state.attributes["is_volume_muted"] is True
+    assert state.attributes["volume_level"] == 0.5
+    await hass.services.async_call("switch", "turn_off", {"entity_id": switch}, blocking=True)
+    await _wait(lambda: fake.zones[0]["volume"] == 25)
+    await _wait(lambda: hass.states.get(switch).state == "off")
+    # mute, then change the volume: ends the mute
+    await hass.services.async_call("switch", "turn_on", {"entity_id": switch}, blocking=True)
+    await _wait(lambda: fake.zones[0]["volume"] == 0)
+    await hass.services.async_call(
+        "media_player", "volume_set", {"entity_id": player, "volume_level": 0.2}, blocking=True
+    )
+    await _wait(lambda: fake.zones[0]["volume"] == 10)
+    await _wait(lambda: hass.states.get(switch).state == "off")
+    # mute, then switch off: mute ends
+    await hass.services.async_call("switch", "turn_on", {"entity_id": switch}, blocking=True)
+    await _wait(lambda: hass.states.get(switch).state == "on")
+    await hass.services.async_call("media_player", "turn_off", {"entity_id": player}, blocking=True)
+    await _wait(lambda: fake.zones[0]["power"] == 0)
+    await _wait(lambda: hass.states.get(switch).state == "off")
+    assert not entry.runtime_data.controller.is_muted(1)
+    await hass.config_entries.async_unload(entry.entry_id)

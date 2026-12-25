@@ -180,6 +180,9 @@
       },
       "source_lock": {
         "name": "Lock {source}"
+      },
+      "mute": {
+        "name": "Mute"
       }
     },
     "sensor": {

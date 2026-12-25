@@ -51,6 +51,7 @@ Per zone:
 | Entity | Description |
 |---|---|
 | `media_player.<controller>_<zone>` | The dashboard entity, see below |
+| `switch.<device>_mute` | Mute: volume 0, the previous volume is restored on unmute (RNET has no readable mute status, so the integration keeps it). Changing the volume or switching the zone off ends a mute. Also available as the media player's mute button |
 | `number.<device>_volume` | Volume 0 … 100 % as a slider; while the zone is off it shows and sets the turn-on volume |
 | `number.<device>_bass`, `_treble`, `_balance` | −10 … +10 |
 | `number.<device>_turn_on_volume` | 0 … 100 % |

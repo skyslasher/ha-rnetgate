@@ -105,7 +105,10 @@ class ZoneVolumeNumber(RNETGateZoneEntity, NumberEntity):
     @property
     def native_value(self) -> float | None:
         """Volume, or the turn-on volume while the zone is off."""
-        raw = self.zone_state.volume if self._running else self.zone_state.turn_on_volume
+        if self._running:
+            raw = self._controller.muted.get(self._zone, self.zone_state.volume)
+        else:
+            raw = self.zone_state.turn_on_volume
         return None if raw is None else raw * 2
 
     async def async_set_native_value(self, value: float) -> None:

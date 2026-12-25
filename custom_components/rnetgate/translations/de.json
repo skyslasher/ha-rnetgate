@@ -180,6 +180,9 @@
       },
       "source_lock": {
         "name": "Sperre {source}"
+      },
+      "mute": {
+        "name": "Stumm"
       }
     },
     "sensor": {
