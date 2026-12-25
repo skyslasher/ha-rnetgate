@@ -38,6 +38,17 @@ class RNETGateData:
 type RNETGateConfigEntry = ConfigEntry[RNETGateData]
 
 
+def _device_kwargs(info: Any) -> dict[str, Any]:
+    """Keyword arguments for the device registry from a DeviceInfo.
+
+    Newer Home Assistant versions make DeviceInfo a dataclass (unpacking it is
+    deprecated, use as_dict()); older versions use a TypedDict.
+    """
+    if hasattr(info, "as_dict"):
+        return info.as_dict()
+    return dict(info)
+
+
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Register the services."""
     from .services import async_setup_services  # noqa: PLC0415
@@ -55,11 +66,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: RNETGateConfigEntry) -> 
     # controller device first, then the zone devices linked to it
     registry = dr.async_get(hass)
     parent = registry.async_get_or_create(
-        config_entry_id=entry.entry_id, **controller_device(entry)
+        config_entry_id=entry.entry_id, **_device_kwargs(controller_device(entry))
     )
     for zone in controller.settings.zones:
         device = registry.async_get_or_create(
-            config_entry_id=entry.entry_id, **zone_device(entry, zone)
+            config_entry_id=entry.entry_id, **_device_kwargs(zone_device(entry, zone))
         )
         if device.via_device_id != parent.id:
             registry.async_update_device(device.id, via_device_id=parent.id)
