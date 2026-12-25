@@ -16,5 +16,5 @@
     "custom_components.rnetgate"
   ],
   "requirements": [],
-  "version": "0.2.3"
+  "version": "0.2.4"
 }

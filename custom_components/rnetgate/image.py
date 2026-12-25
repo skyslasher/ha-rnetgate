@@ -73,6 +73,11 @@ class ZoneCoverImage(RNETGateZoneEntity, ImageEntity):
         player = self._controller.media_players.get(self._zone)
         return player.picture_reference() if player else None
 
+    def _current_key(self) -> str | None:
+        """Changes with the picture and with every track (see the media player)."""
+        player = self._controller.media_players.get(self._zone)
+        return player.media_image_hash if player else None
+
     async def async_added_to_hass(self) -> None:
         """Follow the zone media player."""
         self.async_on_remove(self._controller.add_listener(self._update))
@@ -80,7 +85,7 @@ class ZoneCoverImage(RNETGateZoneEntity, ImageEntity):
 
     @callback
     def _update(self) -> None:
-        ref = self._current_ref()
+        ref = self._current_key()
         if ref != self._ref or self._attr_image_last_updated is None:
             self._ref = ref
             self._attr_image_last_updated = dt_util.utcnow()

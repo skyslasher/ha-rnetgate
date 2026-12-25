@@ -262,3 +262,35 @@ async def test_defaults_metadata_activity(hass: HomeAssistant, fake: FakeControl
     assert entry.options["zones"]["2"]["default_bass"] == -3
     assert entry.runtime_data.controller is controller  # not reloaded
     await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_cover_url_changes_with_track(hass: HomeAssistant, fake: FakeController) -> None:
+    """Same cover file name for a new track: the picture URL still changes, and again later."""
+    from datetime import timedelta
+
+    from homeassistant.util import dt as dt_util
+    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+
+    entry = await _setup_features(hass, fake)
+    player = "media_player.residenza_room_1"
+    await hass.services.async_call("media_player", "turn_on", {"entity_id": player}, blocking=True)
+    await hass.services.async_call(
+        "media_player", "select_source", {"entity_id": player, "source": "AirPlay 1"}, blocking=True
+    )
+    await _wait(lambda: fake.zones[0]["power"] == 1 and fake.zones[0]["source"] == 4)
+    pic = "/local/airplay/airplay_residenza_1.jpg?v=1"
+    hass.states.async_set("sensor.airplay_residenza_1", "playing", {"title": "A", "entity_picture": pic})
+    await _wait(lambda: hass.states.get(player).attributes.get("media_title") == "A")
+    first = hass.states.get(player).attributes["entity_picture"]
+    cover_first = hass.states.get("image.residenza_room_1_cover").state
+
+    hass.states.async_set("sensor.airplay_residenza_1", "playing", {"title": "B", "entity_picture": pic})
+    await _wait(lambda: hass.states.get(player).attributes.get("media_title") == "B")
+    second = hass.states.get(player).attributes["entity_picture"]
+    assert second != first
+    assert hass.states.get("image.residenza_room_1_cover").state != cover_first
+
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=4))
+    await hass.async_block_till_done()
+    assert hass.states.get(player).attributes["entity_picture"] != second
+    await hass.config_entries.async_unload(entry.entry_id)
