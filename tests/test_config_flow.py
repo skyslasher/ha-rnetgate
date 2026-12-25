@@ -1,0 +1,58 @@
+"""Config and options flow."""
+
+from __future__ import annotations
+
+from homeassistant import config_entries
+from homeassistant.core import HomeAssistant
+from homeassistant.data_entry_flow import FlowResultType
+
+from custom_components.rnetgate.const import DOMAIN
+
+from .fake_controller import FakeController
+
+
+async def test_user_flow_and_options(hass: HomeAssistant, socket_enabled) -> None:
+    """Create an entry, then rename a zone and hide a source."""
+    fake = FakeController()
+    await fake.start()
+    try:
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": config_entries.SOURCE_USER}
+        )
+        assert result["type"] is FlowResultType.FORM
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            {"name": "Torre", "host": "127.0.0.1", "port": fake.port, "model": "cas44", "controller_id": 1},
+        )
+        assert result["step_id"] == "layout"
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"zone_count": 4, "source_count": 4}
+        )
+        assert result["type"] is FlowResultType.CREATE_ENTRY
+        entry = result["result"]
+        assert entry.data["zone_count"] == 4
+        await hass.async_block_till_done()
+
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+        assert result["type"] is FlowResultType.MENU
+        result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "zone_select"})
+        result = await hass.config_entries.options.async_configure(result["flow_id"], {"zone": "2"})
+        assert result["step_id"] == "zone"
+        result = await hass.config_entries.options.async_configure(
+            result["flow_id"], {"enabled": True, "name_de": "Bad", "name_en": "Bathroom", "name_it": "Bagno"}
+        )
+        assert result["type"] is FlowResultType.MENU
+        result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "source_select"})
+        result = await hass.config_entries.options.async_configure(result["flow_id"], {"source": "4"})
+        result = await hass.config_entries.options.async_configure(
+            result["flow_id"],
+            {"name_de": "Musik-Eingang", "name_en": "Music In", "name_it": "Ingresso musica", "hidden": True},
+        )
+        result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "save"})
+        assert result["type"] is FlowResultType.CREATE_ENTRY
+        assert entry.options["zones"]["2"]["name_it"] == "Bagno"
+        assert entry.options["sources"]["4"]["hidden"] is True
+        await hass.async_block_till_done()
+        await hass.config_entries.async_unload(entry.entry_id)
+    finally:
+        await fake.stop()

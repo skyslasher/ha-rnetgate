@@ -1,0 +1,238 @@
+{
+  "title": "RNETGate",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Russound-Controller",
+        "description": "Verbindung zum seriellen Gateway (z. B. ser2net im Raw-TCP-Modus, 19200 8N1), an dem der RS-232-Port des Controllers (RNET-Modus) hängt.",
+        "data": {
+          "name": "Name",
+          "host": "Host",
+          "port": "Port",
+          "model": "Modell",
+          "controller_id": "Controller-ID"
+        },
+        "data_description": {
+          "name": "Wird als Gerätename angezeigt, z. B. Residenza.",
+          "host": "Host des seriellen Gateways.",
+          "port": "TCP-Port des seriellen Gateways für diesen Controller.",
+          "controller_id": "Controller-ID am RNET-Bus (1 bei einem einzelnen Controller)."
+        }
+      },
+      "layout": {
+        "title": "Zonen und Quellen",
+        "description": "Vorgaben für den {model}. Das Relais ist optional: Ist es gesetzt, gilt der Controller bei ausgeschaltetem Relais als aus, das Relais wird beim Einschalten einer Zone mit eingeschaltet, und die Boot-Erkennung startet mit dem Einschalten des Relais.",
+        "data": {
+          "zone_count": "Anzahl Zonen",
+          "source_count": "Anzahl Quellen",
+          "relay_entity": "Strom-Relais (optional)"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Keine Verbindung zum seriellen Gateway."
+    },
+    "abort": {
+      "already_configured": "Dieser Controller ist bereits eingerichtet."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "RNETGate",
+        "description": "Was möchtest du ändern?",
+        "menu_options": {
+          "general": "Allgemein: Relais, Sprache, Boot-Erkennung",
+          "zone_select": "Zonen",
+          "source_select": "Quellen",
+          "save": "Speichern und schließen"
+        }
+      },
+      "general": {
+        "title": "Allgemein",
+        "description": "Boot-Erkennung: Nach dem Einschalten des Relais wird der Controller ab der Startverzögerung im Abfrageintervall abgefragt. Die erste gültige Antwort bedeutet „bereit“, keine Antwort innerhalb des Boot-Timeouts bedeutet Boot-Fehler. Reparaturversuche schalten das Relais aus und wieder ein.",
+        "data": {
+          "relay_entity": "Strom-Relais (optional)",
+          "language_entity": "Sprach-Entität (optional)",
+          "default_language": "Standardsprache",
+          "poll_start": "Startverzögerung nach Relais-Ein",
+          "poll_interval": "Abfrageintervall",
+          "boot_timeout": "Boot-Timeout",
+          "boot_retries": "Reparaturversuche (Relais aus/ein)",
+          "notify_boot_error": "Boot-Fehler als Benachrichtigung melden"
+        },
+        "data_description": {
+          "language_entity": "Entität, deren Zustand mit de, en oder it beginnt, z. B. aus dem Buchungskalender."
+        }
+      },
+      "zone_select": {
+        "title": "Zone wählen",
+        "data": {
+          "zone": "Zone"
+        }
+      },
+      "zone": {
+        "title": "Zone {zone}",
+        "description": "Anzeigenamen je Sprache und Grundwerte. Deaktivierte Zonen erhalten keine Entitäten. Die Grundwerte werden mit der Taste bzw. der Aktion „Grundwerte laden“ übertragen; leere Werte bleiben unverändert.",
+        "data": {
+          "enabled": "Aktiv",
+          "name_de": "Name (Deutsch)",
+          "name_en": "Name (Englisch)",
+          "name_it": "Name (Italienisch)",
+          "default_source": "Default-Quelle",
+          "default_bass": "Grundwert Bass",
+          "default_treble": "Grundwert Höhen",
+          "default_balance": "Grundwert Balance",
+          "default_turn_on_volume": "Grundwert Einschaltlautstärke",
+          "default_loudness": "Grundwert Loudness"
+        }
+      },
+      "source_select": {
+        "title": "Quelle wählen",
+        "data": {
+          "source": "Quelle"
+        }
+      },
+      "source": {
+        "title": "Quelle {source}",
+        "description": "Anzeigenamen je Sprache, Sichtbarkeit, Standardbild (Upload oder URL; gespeichertes Bild: {picture}), optional eine Metadaten-Entität (Media Player oder Sensor, z. B. shairport-sync) und die Quellen-Sperre: Ist sie aktiviert, entsteht ein Schalter „Sperre“, und bei eingeschalteter Sperre können nur die gewählten Zonen diese Quelle hören. Optional schaltet sich die Sperre zu einer Uhrzeit wieder ein, frühestens nach der Mindestdauer.",
+        "data": {
+          "name_de": "Name (Deutsch)",
+          "name_en": "Name (Englisch)",
+          "name_it": "Name (Italienisch)",
+          "hidden": "In der Quellenliste ausblenden",
+          "picture": "Standardbild-URL (statt Upload)",
+          "metadata_entity": "Metadaten-Entität (optional)",
+          "picture_upload": "Standardbild hochladen",
+          "picture_remove": "Gespeichertes Bild löschen",
+          "lock_enabled": "Quellen-Sperre aktivieren",
+          "lock_zones": "Zonen, die diese Quelle bei Sperre hören dürfen",
+          "relock_time": "Sperre automatisch wieder einschalten um",
+          "min_unlock_minutes": "Mindestdauer der Freigabe"
+        },
+        "data_description": {
+          "picture": "Z. B. /local/rnetgate/tv.png"
+        }
+      }
+    }
+  },
+  "selector": {
+    "model": {
+      "options": {
+        "mca_c5": "MCA-C5",
+        "cas44": "CAS4.4",
+        "cav66": "CAV6.6",
+        "caa66": "CAA6.6",
+        "cam66": "CAM6.6",
+        "other": "Anderer RNET-Controller"
+      }
+    },
+    "default_language": {
+      "options": {
+        "de": "Deutsch",
+        "en": "Englisch",
+        "it": "Italienisch"
+      }
+    },
+    "default_loudness": {
+      "options": {
+        "keep": "unverändert",
+        "on": "an",
+        "off": "aus"
+      }
+    }
+  },
+  "entity": {
+    "number": {
+      "bass": {
+        "name": "Bass"
+      },
+      "treble": {
+        "name": "Höhen"
+      },
+      "balance": {
+        "name": "Balance"
+      },
+      "turn_on_volume": {
+        "name": "Einschaltlautstärke"
+      }
+    },
+    "switch": {
+      "loudness": {
+        "name": "Loudness"
+      },
+      "transport_controls": {
+        "name": "Transportsteuerung"
+      },
+      "source_lock": {
+        "name": "Sperre {source}"
+      }
+    },
+    "sensor": {
+      "status": {
+        "name": "Status",
+        "state": {
+          "off": "Aus",
+          "booting": "Startet",
+          "standby": "Standby",
+          "on": "An",
+          "boot_error": "Boot-Fehler",
+          "disconnected": "Keine Verbindung"
+        }
+      },
+      "last_activity": {
+        "name": "Letzte Bedienung"
+      }
+    },
+    "image": {
+      "source_picture": {
+        "name": "Bild {source}"
+      },
+      "cover": {
+        "name": "Cover"
+      }
+    },
+    "button": {
+      "apply_defaults": {
+        "name": "Grundwerte laden"
+      },
+      "save_defaults": {
+        "name": "Aktuelle Werte als Grundwerte speichern"
+      }
+    }
+  },
+  "services": {
+    "apply_defaults": {
+      "name": "Grundwerte laden",
+      "description": "Lädt die Grundwerte aller Zonen (Klang, Einschaltlautstärke, Default-Quelle). Ist der Controller aus, werden sie nach dem Boot übertragen.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Controller",
+          "description": "Der RNETGate-Eintrag."
+        },
+        "power_on": {
+          "name": "Einschalten",
+          "description": "Schaltet das Relais ein, falls es aus ist (keine Zone wird eingeschaltet)."
+        }
+      }
+    },
+    "save_defaults": {
+      "name": "Grundwerte speichern",
+      "description": "Speichert die aktuellen Klangwerte und Einschaltlautstärken aller Zonen als Grundwerte.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Controller",
+          "description": "Der RNETGate-Eintrag."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "source_locked": {
+      "message": "„{source}“ ist für {zone} gesperrt."
+    },
+    "entry_not_loaded": {
+      "message": "Der RNETGate-Eintrag ist nicht geladen."
+    }
+  }
+}
