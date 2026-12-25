@@ -28,13 +28,16 @@ def controller_device(entry: RNETGateConfigEntry) -> DeviceInfo:
 
 
 def zone_device(entry: RNETGateConfigEntry, zone: int) -> DeviceInfo:
-    """Device of a zone (English name, so entity ids are English)."""
+    """Device of a zone (English name, so entity ids are English).
+
+    The link to the controller device is set in async_setup_entry with
+    via_device_id (the via_device parameter of DeviceInfo is deprecated).
+    """
     return DeviceInfo(
         identifiers={(DOMAIN, f"{entry.entry_id}_zone_{zone}")},
         name=f"{entry.title} {zone_options(entry, zone)[name_key('en')]}",
         manufacturer="Russound",
         model=f"{MODEL_NAMES.get(entry.data.get(CONF_MODEL, MODEL_OTHER))} zone {zone}",
-        via_device=(DOMAIN, entry.entry_id),
     )
 
 
