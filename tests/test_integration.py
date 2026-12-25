@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 
 import pytest
 from homeassistant.const import CONF_HOST, CONF_NAME, CONF_PORT
@@ -84,6 +85,9 @@ async def _setup(hass: HomeAssistant, fake: FakeController, relay: bool) -> Mock
 
 async def test_relay_off_zone_off_then_turn_on(hass: HomeAssistant, fake: FakeController) -> None:
     """Relay off: zone off and available; turn on powers relay, boots, switches zone on."""
+    www = Path(hass.config.path("www"))
+    www.mkdir(parents=True, exist_ok=True)
+    (www / "airplay.png").write_bytes(b"PNGDATA")
     entry = await _setup(hass, fake, relay=True)
     controller = entry.runtime_data.controller
     state = hass.states.get(ZONE1)
@@ -105,7 +109,9 @@ async def test_relay_off_zone_off_then_turn_on(hass: HomeAssistant, fake: FakeCo
     await _wait(lambda: hass.states.get(ZONE1).attributes.get("source") == "AirPlay 1")
     state = hass.states.get(ZONE1)
     assert state.attributes["source"] == "AirPlay 1"
-    assert state.attributes["entity_picture"] == "/local/airplay.png"
+    assert state.attributes["entity_picture"].startswith("/api/media_player_proxy/")
+    data, _ = await controller.media_players[1].async_get_media_image()
+    assert data == b"PNGDATA"
     assert state.attributes["power_state"] == "on"
     # other zones were not switched (zone taken from the source address)
     assert all(fake.zones[z]["power"] == 0 for z in range(1, 8))
@@ -156,4 +162,103 @@ async def test_boot_error_when_unresponsive(hass: HomeAssistant, fake: FakeContr
     entry = await _setup(hass, fake, relay=False)
     await _wait(lambda: hass.states.get("sensor.residenza_status").state == "boot_error", timeout=8)
     fake.responsive = True
+    await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def _setup_features(hass: HomeAssistant, fake: FakeController) -> MockConfigEntry:
+    assert await async_setup_component(
+        hass, "input_select",
+        {"input_select": {"language": {"options": ["de", "en", "it"], "initial": "en"}}},
+    )
+    hass.states.async_set("sensor.airplay_residenza_1", "idle", {"title": "", "artist": ""})
+    names = lambda n: {"name_de": n, "name_en": n, "name_it": n}  # noqa: E731
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Residenza",
+        data={CONF_NAME: "Residenza", CONF_HOST: "127.0.0.1", CONF_PORT: fake.port,
+              CONF_CONTROLLER_ID: 1, CONF_MODEL: "mca_c5", CONF_ZONE_COUNT: 3, CONF_SOURCE_COUNT: 6},
+        options={
+            CONF_POLL_START: 0.2, CONF_POLL_INTERVAL: 0.2, CONF_BOOT_TIMEOUT: 3,
+            CONF_LANGUAGE_ENTITY: "input_select.language",
+            CONF_ZONES: {
+                "1": {"enabled": True, **names("Room 1"), "default_source": "5",
+                      "default_bass": 4, "default_turn_on_volume": 30, "default_loudness": "off"},
+                "2": {"enabled": True, **names("Bath 1")},
+                "3": {"enabled": True, **names("Salon"), "default_source": "5"},
+            },
+            CONF_SOURCES: {
+                "1": {**names("TV Room 1"), "hidden": False, "lock_enabled": True, "lock_zones": ["1", "2"]},
+                "5": {**names("AirPlay 1"), "hidden": False,
+                      "metadata_entity": "sensor.airplay_residenza_1"},
+            },
+        },
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    await _wait(lambda: entry.runtime_data.controller.ready)
+    return entry
+
+
+async def test_source_lock(hass: HomeAssistant, fake: FakeController) -> None:
+    """A locked source is only offered and selectable in its zones; unlocking releases it."""
+    from homeassistant.exceptions import ServiceValidationError
+
+    entry = await _setup_features(hass, fake)
+    lock = "switch.residenza_lock_tv_room_1"
+    assert hass.states.get(lock).state == "on"
+    assert "TV Room 1" in hass.states.get("media_player.room_1").attributes["source_list"]
+    assert "TV Room 1" not in hass.states.get("media_player.salon").attributes["source_list"]
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            "media_player", "select_source",
+            {"entity_id": "media_player.salon", "source": "TV Room 1"}, blocking=True,
+        )
+    await hass.services.async_call("switch", "turn_off", {"entity_id": lock}, blocking=True)
+    await hass.async_block_till_done()
+    assert "TV Room 1" in hass.states.get("media_player.salon").attributes["source_list"]
+
+    # Salon plays TV Room 1, then the lock is switched on again -> back to its default source
+    await hass.services.async_call("media_player", "turn_on", {"entity_id": "media_player.salon"}, blocking=True)
+    await hass.services.async_call(
+        "media_player", "select_source",
+        {"entity_id": "media_player.salon", "source": "TV Room 1"}, blocking=True,
+    )
+    await _wait(lambda: fake.zones[2]["source"] == 0)
+    await hass.services.async_call("switch", "turn_on", {"entity_id": lock}, blocking=True)
+    await _wait(lambda: fake.zones[2]["source"] == 4)  # AirPlay 1
+    await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_defaults_metadata_activity(hass: HomeAssistant, fake: FakeController) -> None:
+    """Defaults are applied and saved, sensor metadata shows up, activity is tracked."""
+    entry = await _setup_features(hass, fake)
+    controller = entry.runtime_data.controller
+    await hass.services.async_call(
+        DOMAIN, "apply_defaults", {"config_entry_id": entry.entry_id}, blocking=True
+    )
+    await _wait(lambda: fake.zones[0]["bass"] == 14 and fake.zones[0]["turn_on"] == 15)
+    await _wait(lambda: fake.zones[0]["loudness"] == 0)
+    assert hass.states.get("media_player.room_1").attributes["selected_source"] == "AirPlay 1"
+
+    # shairport-sync style sensor provides the metadata while AirPlay 1 plays
+    await hass.services.async_call("media_player", "turn_on", {"entity_id": "media_player.room_1"}, blocking=True)
+    await _wait(lambda: fake.zones[0]["power"] == 1 and fake.zones[0]["source"] == 4)
+    hass.states.async_set("sensor.airplay_residenza_1", "playing", {"title": "Song", "artist": "Band"})
+    await _wait(lambda: hass.states.get("media_player.room_1").state == "playing")
+    state = hass.states.get("media_player.room_1")
+    assert state.attributes["media_title"] == "Song"
+    assert state.attributes["media_artist"] == "Band"
+    assert hass.states.get("sensor.residenza_last_activity").state not in ("unknown", None)
+    assert hass.states.get("sensor.residenza_last_activity").attributes["streaming"] is True
+
+    # save current values as defaults without a reload
+    fake.zones[1]["bass"] = 7  # -3
+    await controller.async_refresh_zone(2)
+    await hass.services.async_call(
+        DOMAIN, "save_defaults", {"config_entry_id": entry.entry_id}, blocking=True
+    )
+    await hass.async_block_till_done()
+    assert entry.options["zones"]["2"]["default_bass"] == -3
+    assert entry.runtime_data.controller is controller  # not reloaded
     await hass.config_entries.async_unload(entry.entry_id)

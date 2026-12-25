@@ -58,7 +58,8 @@
           "poll_start": "Ritardo iniziale dopo l'accensione del relè",
           "poll_interval": "Intervallo di interrogazione",
           "boot_timeout": "Timeout di avvio",
-          "boot_retries": "Tentativi di ripristino (relè spento/acceso)"
+          "boot_retries": "Tentativi di ripristino (relè spento/acceso)",
+          "notify_boot_error": "Segnala gli errori di avvio con una notifica"
         },
         "data_description": {
           "language_entity": "Entità il cui stato inizia con de, en o it, ad es. dal calendario delle prenotazioni."
@@ -72,12 +73,18 @@
       },
       "zone": {
         "title": "Zona {zone}",
-        "description": "Nomi visualizzati per lingua. Le zone disattivate non ricevono entità.",
+        "description": "Nomi visualizzati per lingua e valori base. Le zone disattivate non ricevono entità. I valori base vengono inviati con il pulsante o l'azione “Carica valori base”; i valori vuoti restano invariati.",
         "data": {
           "enabled": "Attiva",
           "name_de": "Nome (tedesco)",
           "name_en": "Nome (inglese)",
-          "name_it": "Nome (italiano)"
+          "name_it": "Nome (italiano)",
+          "default_source": "Sorgente predefinita",
+          "default_bass": "Valore base bassi",
+          "default_treble": "Valore base alti",
+          "default_balance": "Valore base bilanciamento",
+          "default_turn_on_volume": "Valore base volume di accensione",
+          "default_loudness": "Valore base loudness"
         }
       },
       "source_select": {
@@ -88,14 +95,20 @@
       },
       "source": {
         "title": "Sorgente {source}",
-        "description": "Nomi visualizzati per lingua, visibilità, immagine predefinita e un media player facoltativo che fornisce titolo, artista e copertina (ad es. un ricevitore AirPlay).",
+        "description": "Nomi visualizzati per lingua, visibilità, immagine predefinita (caricamento o URL; immagine salvata: {picture}), un'entità di metadati facoltativa (media player o sensore, ad es. shairport-sync) e il blocco della sorgente: se attivato viene creato un interruttore “Blocco” e, quando è acceso, solo le zone selezionate possono ascoltare questa sorgente. Facoltativamente il blocco si riattiva a un orario, al più presto dopo la durata minima.",
         "data": {
           "name_de": "Nome (tedesco)",
           "name_en": "Nome (inglese)",
           "name_it": "Nome (italiano)",
           "hidden": "Nascondi nell'elenco delle sorgenti",
-          "picture": "URL dell'immagine predefinita",
-          "metadata_entity": "Media player dei metadati (facoltativo)"
+          "picture": "URL dell'immagine predefinita (al posto del caricamento)",
+          "metadata_entity": "Entità di metadati (facoltativa)",
+          "picture_upload": "Carica immagine predefinita",
+          "picture_remove": "Elimina l'immagine salvata",
+          "lock_enabled": "Attiva il blocco della sorgente",
+          "lock_zones": "Zone che possono ascoltare questa sorgente con il blocco attivo",
+          "relock_time": "Riattiva il blocco automaticamente alle",
+          "min_unlock_minutes": "Durata minima dello sblocco"
         },
         "data_description": {
           "picture": "Ad es. /local/rnetgate/tv.png"
@@ -120,6 +133,13 @@
         "en": "Inglese",
         "it": "Italiano"
       }
+    },
+    "default_loudness": {
+      "options": {
+        "keep": "invariato",
+        "on": "acceso",
+        "off": "spento"
+      }
     }
   },
   "entity": {
@@ -143,6 +163,9 @@
       },
       "transport_controls": {
         "name": "Controlli di riproduzione"
+      },
+      "source_lock": {
+        "name": "Blocco {source}"
       }
     },
     "sensor": {
@@ -156,7 +179,60 @@
           "boot_error": "Errore di avvio",
           "disconnected": "Disconnesso"
         }
+      },
+      "last_activity": {
+        "name": "Ultimo utilizzo"
       }
+    },
+    "image": {
+      "source_picture": {
+        "name": "Immagine {source}"
+      },
+      "cover": {
+        "name": "Copertina"
+      }
+    },
+    "button": {
+      "apply_defaults": {
+        "name": "Carica valori base"
+      },
+      "save_defaults": {
+        "name": "Salva i valori attuali come valori base"
+      }
+    }
+  },
+  "services": {
+    "apply_defaults": {
+      "name": "Carica valori base",
+      "description": "Carica i valori base di tutte le zone (toni, volume di accensione, sorgente predefinita). Se il controller è spento vengono inviati dopo l'avvio.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Controller",
+          "description": "La voce RNETGate."
+        },
+        "power_on": {
+          "name": "Accendi",
+          "description": "Accende il relè se è spento (nessuna zona viene accesa)."
+        }
+      }
+    },
+    "save_defaults": {
+      "name": "Salva valori base",
+      "description": "Salva i toni e i volumi di accensione attuali di tutte le zone come valori base.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Controller",
+          "description": "La voce RNETGate."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "source_locked": {
+      "message": "“{source}” è bloccata per {zone}."
+    },
+    "entry_not_loaded": {
+      "message": "La voce RNETGate non è caricata."
     }
   }
 }

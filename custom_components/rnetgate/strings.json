@@ -58,7 +58,8 @@
           "poll_start": "Start delay after relay on",
           "poll_interval": "Poll interval",
           "boot_timeout": "Boot timeout",
-          "boot_retries": "Repair attempts (relay off/on)"
+          "boot_retries": "Repair attempts (relay off/on)",
+          "notify_boot_error": "Report boot errors as a notification"
         },
         "data_description": {
           "language_entity": "Entity whose state starts with de, en or it, e.g. from the booking calendar."
@@ -72,12 +73,18 @@
       },
       "zone": {
         "title": "Zone {zone}",
-        "description": "Display names per language. Disabled zones get no entities.",
+        "description": "Display names per language and defaults. Disabled zones get no entities. The defaults are sent with the button or action “Load defaults”; empty values are left unchanged.",
         "data": {
           "enabled": "Enabled",
           "name_de": "Name (German)",
           "name_en": "Name (English)",
-          "name_it": "Name (Italian)"
+          "name_it": "Name (Italian)",
+          "default_source": "Default source",
+          "default_bass": "Default bass",
+          "default_treble": "Default treble",
+          "default_balance": "Default balance",
+          "default_turn_on_volume": "Default turn-on volume",
+          "default_loudness": "Default loudness"
         }
       },
       "source_select": {
@@ -88,14 +95,20 @@
       },
       "source": {
         "title": "Source {source}",
-        "description": "Display names per language, visibility, default picture and an optional media player that provides title, artist and cover (e.g. an AirPlay receiver).",
+        "description": "Display names per language, visibility, default picture (upload or URL; stored picture: {picture}), an optional metadata entity (media player or sensor, e.g. shairport-sync) and the source lock: when enabled, a “Lock” switch is created, and while it is on only the selected zones can play this source. Optionally the lock switches itself on again at a time of day, at the earliest after the minimum duration.",
         "data": {
           "name_de": "Name (German)",
           "name_en": "Name (English)",
           "name_it": "Name (Italian)",
           "hidden": "Hidden in the source list",
-          "picture": "Default picture URL",
-          "metadata_entity": "Metadata media player (optional)"
+          "picture": "Default picture URL (instead of upload)",
+          "metadata_entity": "Metadata entity (optional)",
+          "picture_upload": "Upload default picture",
+          "picture_remove": "Delete the stored picture",
+          "lock_enabled": "Enable source lock",
+          "lock_zones": "Zones that may play this source while locked",
+          "relock_time": "Lock again automatically at",
+          "min_unlock_minutes": "Minimum unlocked duration"
         },
         "data_description": {
           "picture": "E.g. /local/rnetgate/tv.png"
@@ -120,6 +133,13 @@
         "en": "English",
         "it": "Italian"
       }
+    },
+    "default_loudness": {
+      "options": {
+        "keep": "unchanged",
+        "on": "on",
+        "off": "off"
+      }
     }
   },
   "entity": {
@@ -143,6 +163,9 @@
       },
       "transport_controls": {
         "name": "Transport controls"
+      },
+      "source_lock": {
+        "name": "Lock {source}"
       }
     },
     "sensor": {
@@ -156,7 +179,60 @@
           "boot_error": "Boot error",
           "disconnected": "Disconnected"
         }
+      },
+      "last_activity": {
+        "name": "Last activity"
       }
+    },
+    "image": {
+      "source_picture": {
+        "name": "Picture {source}"
+      },
+      "cover": {
+        "name": "Cover"
+      }
+    },
+    "button": {
+      "apply_defaults": {
+        "name": "Load defaults"
+      },
+      "save_defaults": {
+        "name": "Save current values as defaults"
+      }
+    }
+  },
+  "services": {
+    "apply_defaults": {
+      "name": "Load defaults",
+      "description": "Loads the defaults of all zones (tone, turn-on volume, default source). If the controller is off they are sent after the boot.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Controller",
+          "description": "The RNETGate entry."
+        },
+        "power_on": {
+          "name": "Power on",
+          "description": "Switches the relay on if it is off (no zone is switched on)."
+        }
+      }
+    },
+    "save_defaults": {
+      "name": "Save defaults",
+      "description": "Stores the current tone values and turn-on volumes of all zones as defaults.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Controller",
+          "description": "The RNETGate entry."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "source_locked": {
+      "message": "“{source}” is locked for {zone}."
+    },
+    "entry_not_loaded": {
+      "message": "The RNETGate entry is not loaded."
     }
   }
 }

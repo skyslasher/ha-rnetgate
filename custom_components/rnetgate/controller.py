@@ -8,15 +8,32 @@ import logging
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 
+from homeassistant.components import persistent_notification
 from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
 from homeassistant.helpers.event import async_track_state_change_event
+from homeassistant.util import dt as dt_util
 
 from . import protocol as p
 from .const import (
     BOOT_ERROR_POLL_INTERVAL,
+    CONF_DEFAULT_BALANCE,
+    CONF_DEFAULT_BASS,
+    CONF_DEFAULT_LOUDNESS,
+    CONF_DEFAULT_SOURCE,
+    CONF_DEFAULT_TREBLE,
+    CONF_DEFAULT_TURN_ON_VOLUME,
+    CONF_HIDDEN,
+    CONF_LOCK_ENABLED,
+    CONF_LOCK_ZONES,
+    CONF_METADATA_ENTITY,
+    DEFAULT_SOURCE_LAST,
+    EVENT_BOOT_ERROR,
+    LOUDNESS_OFF,
+    LOUDNESS_ON,
     MISSED_BEFORE_REDETECT,
     RECONNECT_MAX,
     RECONNECT_MIN,
@@ -53,6 +70,9 @@ class ControllerSettings:
     poll_interval: float
     boot_timeout: float
     boot_retries: int
+    notify_boot_error: bool = True
+    zone_options: dict[int, dict[str, Any]] = field(default_factory=dict)
+    source_options: dict[int, dict[str, Any]] = field(default_factory=dict)
 
 
 @dataclass
@@ -105,6 +125,16 @@ class RNETController:
         self._periodic: asyncio.TimerHandle | None = None
         self._last_status: str | None = None
         self.transport_controls = False  # set by the transport controls switch
+        self.preselected: dict[int, int | None] = {z: None for z in settings.zones}
+        # source -> locked; only sources with lock enabled are present
+        self.locks: dict[int, bool] = {
+            s: True
+            for s, o in settings.source_options.items()
+            if o.get(CONF_LOCK_ENABLED)
+        }
+        self.last_activity: datetime | None = None
+        self.media_players: dict[int, Any] = {}  # zone -> media player entity
+        self._lock_task: asyncio.Task[Any] | None = None
 
     # ------------------------------------------------------------ lifecycle
 
@@ -115,6 +145,15 @@ class RNETController:
                 async_track_state_change_event(
                     self.hass, [self.settings.relay_entity], self._relay_changed
                 )
+            )
+        metadata = [
+            o[CONF_METADATA_ENTITY]
+            for o in self.settings.source_options.values()
+            if o.get(CONF_METADATA_ENTITY)
+        ]
+        if metadata:
+            self._unsub.append(
+                async_track_state_change_event(self.hass, metadata, self._metadata_changed)
             )
         self._client.start()
         if self.relay_state is False:
@@ -153,6 +192,130 @@ class RNETController:
     def notify_listeners(self) -> None:
         """Push the current state to all entities."""
         self._notify()
+
+    # ------------------------------------------------------------ activity
+
+    @callback
+    def touch(self) -> None:
+        """Record an operation (zone change or running stream)."""
+        self.last_activity = dt_util.utcnow()
+
+    @property
+    def streaming(self) -> bool:
+        """True while a metadata source of this controller is playing."""
+        for opts in self.settings.source_options.values():
+            entity = opts.get(CONF_METADATA_ENTITY)
+            if entity and (state := self.hass.states.get(entity)) and state.state == "playing":
+                return True
+        return False
+
+    @callback
+    def _metadata_changed(self, event: Event[EventStateChangedData]) -> None:
+        new = event.data["new_state"]
+        if new is not None and new.state in ("playing", "paused"):
+            self.touch()
+        self._notify()
+
+    # ------------------------------------------------------------ sources
+
+    def source_allowed(self, zone: int, source: int) -> bool:
+        """False if the source is locked to other zones."""
+        if not self.locks.get(source):
+            return True
+        allowed = self.settings.source_options[source].get(CONF_LOCK_ZONES, [])
+        return str(zone) in [str(z) for z in allowed]
+
+    def fallback_source(self, zone: int, avoid: int | None = None) -> int | None:
+        """Default source of the zone, else the first visible allowed source."""
+        default = self.settings.zone_options.get(zone, {}).get(CONF_DEFAULT_SOURCE)
+        candidates: list[int] = []
+        if default not in (None, "", DEFAULT_SOURCE_LAST):
+            candidates.append(int(default))
+        candidates += [
+            s for s, o in sorted(self.settings.source_options.items()) if not o.get(CONF_HIDDEN)
+        ]
+        for source in candidates:
+            if source != avoid and self.source_allowed(zone, source):
+                return source
+        return None
+
+    @callback
+    def set_lock(self, source: int, locked: bool) -> None:
+        """Lock or unlock a source; running zones that may not use it switch away."""
+        if source not in self.locks:
+            return
+        self.locks[source] = locked
+        self._notify()
+        self._schedule_lock_check()
+
+    @callback
+    def _schedule_lock_check(self) -> None:
+        if not self._ready or (self._lock_task and not self._lock_task.done()):
+            return
+        self._lock_task = self.hass.async_create_background_task(
+            self._enforce_locks(), f"rnetgate locks {self.settings.name}"
+        )
+
+    async def _enforce_locks(self) -> None:
+        await asyncio.sleep(0.3)
+        for zone, state in self.zones.items():
+            if state.power and state.source and not self.source_allowed(zone, state.source):
+                target = self.fallback_source(zone, avoid=state.source)
+                _LOGGER.info(
+                    "%s: source %s is locked for zone %s, switching to %s",
+                    self.settings.name, state.source, zone, target,
+                )
+                if target:
+                    await self.async_select_source(zone, target)
+        for zone, pre in self.preselected.items():
+            if pre and not self.source_allowed(zone, pre):
+                self.preselected[zone] = self.fallback_source(zone, avoid=pre)
+        self._notify()
+
+    # ------------------------------------------------------------ defaults
+
+    async def async_apply_defaults(self, power_on: bool = False) -> None:
+        """Load the configured defaults of all zones (sent once ready)."""
+        for zone in self.settings.zones:
+            opts = self.settings.zone_options.get(zone, {})
+            for key, param in (
+                (CONF_DEFAULT_BASS, p.P_BASS),
+                (CONF_DEFAULT_TREBLE, p.P_TREBLE),
+                (CONF_DEFAULT_BALANCE, p.P_BALANCE),
+            ):
+                if opts.get(key) is not None:
+                    await self.async_set_user_value(zone, param, int(opts[key]))
+            if opts.get(CONF_DEFAULT_TURN_ON_VOLUME) is not None:
+                await self.async_set_user_value(
+                    zone, p.P_TURN_ON_VOLUME, round(float(opts[CONF_DEFAULT_TURN_ON_VOLUME]) / 2)
+                )
+            loud = opts.get(CONF_DEFAULT_LOUDNESS)
+            if loud in (LOUDNESS_ON, LOUDNESS_OFF):
+                await self.async_set_user_value(zone, p.P_LOUDNESS, 1 if loud == LOUDNESS_ON else 0)
+            default = opts.get(CONF_DEFAULT_SOURCE)
+            if default not in (None, "", DEFAULT_SOURCE_LAST):
+                source = int(default)
+                if self.source_allowed(zone, source):
+                    self.preselected[zone] = source
+        self._notify()
+        if power_on:
+            await self.async_power_up()
+
+    def current_values(self, zone: int) -> dict[str, Any]:
+        """Current tone values of a zone in the format of the zone defaults."""
+        state = self.zones[zone]
+        values: dict[str, Any] = {}
+        if state.bass is not None:
+            values[CONF_DEFAULT_BASS] = state.bass
+        if state.treble is not None:
+            values[CONF_DEFAULT_TREBLE] = state.treble
+        if state.balance is not None:
+            values[CONF_DEFAULT_BALANCE] = state.balance
+        if state.turn_on_volume is not None:
+            values[CONF_DEFAULT_TURN_ON_VOLUME] = state.turn_on_volume * 2
+        if state.loudness is not None:
+            values[CONF_DEFAULT_LOUDNESS] = LOUDNESS_ON if state.loudness else LOUDNESS_OFF
+        return values
 
     @callback
     def _notify(self) -> None:
@@ -284,6 +447,19 @@ class RNETController:
                 self._boot_error = True
                 self._booting = False
                 self._notify()
+                final = not (self._retries_left > 0 and s.relay_entity)
+                self.hass.bus.async_fire(
+                    EVENT_BOOT_ERROR,
+                    {"controller": s.name, "retries_left": self._retries_left, "final": final},
+                )
+                if final and s.notify_boot_error:
+                    persistent_notification.async_create(
+                        self.hass,
+                        f"{s.name}: no answer from the controller {s.boot_timeout:.0f} s after start"
+                        + (f" and after {s.boot_retries} repair attempts." if s.boot_retries else "."),
+                        title=f"RNETGate {s.name}: boot error",
+                        notification_id=f"rnetgate_boot_error_{s.name}",
+                    )
                 if self._retries_left > 0 and s.relay_entity:
                     self._retries_left -= 1
                     _LOGGER.warning(
@@ -309,6 +485,7 @@ class RNETController:
         self._repairing = False
         self._missed = 0
         self._retries_left = s.boot_retries
+        persistent_notification.async_dismiss(self.hass, f"rnetgate_boot_error_{s.name}")
         self._notify()
         await self._refresh_all()
         await self._run_pending()
@@ -329,6 +506,8 @@ class RNETController:
             self._periodic.cancel()
 
         def _tick() -> None:
+            if self.streaming:
+                self.touch()
             if self._ready:
                 self.hass.async_create_background_task(
                     self._refresh_all(), f"rnetgate refresh {self.settings.name}"
@@ -453,6 +632,13 @@ class RNETController:
             zone = frame.target[1] + 1 if frame.target else None
             self._schedule_zone_refresh(zone if zone in self.zones else None)
         if changed:
+            self.touch()
+            for zone, state in self.zones.items():
+                if state.power and state.source and self._ready:
+                    if self.source_allowed(zone, state.source):
+                        self.preselected[zone] = state.source
+                    else:
+                        self._schedule_lock_check()
             self._notify()
 
     def _apply_response(self, zone: int, param: tuple[int, ...], data: bytes) -> bool:
@@ -525,6 +711,7 @@ class RNETController:
 
     async def async_power_on(self, zone: int, source: int | None = None) -> None:
         """Switch a zone on; powers the relay and waits for boot if needed."""
+        self.touch()
         if not self._ready:
             self._pending_on[zone] = source
             self._notify()
@@ -544,6 +731,11 @@ class RNETController:
         await asyncio.sleep(0.5)
         await self.async_refresh_zone(zone)
 
+    async def async_power_up(self) -> None:
+        """Switch the relay on (the controller boots, no zone is switched on)."""
+        if self.relay_state is False:
+            await self._relay(True)
+
     async def _run_pending(self) -> None:
         values = dict(self._pending_values)
         self._pending_values.clear()
@@ -559,6 +751,7 @@ class RNETController:
 
     async def async_power_off(self, zone: int) -> None:
         """Switch a zone off."""
+        self.touch()
         self._pending_on.pop(zone, None)
         if self._ready:
             self._send(p.power(self.settings.controller_id, zone, False))
@@ -570,6 +763,7 @@ class RNETController:
 
     async def async_select_source(self, zone: int, source: int) -> None:
         """Select a source on a running zone."""
+        self.touch()
         if not self._ready:
             return
         self._send(p.select_source(self.settings.controller_id, zone, source))
@@ -579,6 +773,7 @@ class RNETController:
 
     async def async_set_volume(self, zone: int, volume: int) -> None:
         """Set the volume (raw 0..50) of a running zone."""
+        self.touch()
         if not self._ready:
             return
         volume = max(0, min(p.VOLUME_MAX, volume))

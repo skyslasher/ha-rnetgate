@@ -102,3 +102,42 @@ BOOT_ERROR_POLL_INTERVAL: Final = 30  # s, keep probing after a boot error
 RELAY_CYCLE_OFF_TIME: Final = 10  # s relay stays off during a repair attempt
 RECONNECT_MIN: Final = 5  # s
 RECONNECT_MAX: Final = 60  # s
+
+# --- zone defaults (loaded with the apply_defaults service / button) -------
+CONF_DEFAULT_SOURCE: Final = "default_source"
+CONF_DEFAULT_BASS: Final = "default_bass"
+CONF_DEFAULT_TREBLE: Final = "default_treble"
+CONF_DEFAULT_BALANCE: Final = "default_balance"
+CONF_DEFAULT_TURN_ON_VOLUME: Final = "default_turn_on_volume"  # percent
+CONF_DEFAULT_LOUDNESS: Final = "default_loudness"  # keep / on / off
+DEFAULT_SOURCE_LAST: Final = "last"
+LOUDNESS_KEEP: Final = "keep"
+LOUDNESS_ON: Final = "on"
+LOUDNESS_OFF: Final = "off"
+ZONE_DEFAULT_KEYS: Final = (
+    CONF_DEFAULT_SOURCE,
+    CONF_DEFAULT_BASS,
+    CONF_DEFAULT_TREBLE,
+    CONF_DEFAULT_BALANCE,
+    CONF_DEFAULT_TURN_ON_VOLUME,
+    CONF_DEFAULT_LOUDNESS,
+)
+
+# --- source pictures and locks ---------------------------------------------
+CONF_PICTURE_FILE: Final = "picture_file"  # stored upload, relative to the storage dir
+CONF_PICTURE_UPLOAD: Final = "picture_upload"
+CONF_PICTURE_REMOVE: Final = "picture_remove"
+CONF_LOCK_ENABLED: Final = "lock_enabled"
+CONF_LOCK_ZONES: Final = "lock_zones"
+CONF_RELOCK_TIME: Final = "relock_time"
+CONF_MIN_UNLOCK: Final = "min_unlock_minutes"
+PICTURE_DIR: Final = "rnetgate"  # below the HA config directory
+
+# --- notifications and events ----------------------------------------------
+CONF_NOTIFY_BOOT_ERROR: Final = "notify_boot_error"
+EVENT_BOOT_ERROR: Final = "rnetgate_boot_error"
+
+SERVICE_APPLY_DEFAULTS: Final = "apply_defaults"
+SERVICE_SAVE_DEFAULTS: Final = "save_defaults"
+ATTR_CONFIG_ENTRY_ID: Final = "config_entry_id"
+ATTR_POWER_ON: Final = "power_on"

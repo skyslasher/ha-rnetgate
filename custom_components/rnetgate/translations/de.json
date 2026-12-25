@@ -58,7 +58,8 @@
           "poll_start": "Startverzögerung nach Relais-Ein",
           "poll_interval": "Abfrageintervall",
           "boot_timeout": "Boot-Timeout",
-          "boot_retries": "Reparaturversuche (Relais aus/ein)"
+          "boot_retries": "Reparaturversuche (Relais aus/ein)",
+          "notify_boot_error": "Boot-Fehler als Benachrichtigung melden"
         },
         "data_description": {
           "language_entity": "Entität, deren Zustand mit de, en oder it beginnt, z. B. aus dem Buchungskalender."
@@ -72,12 +73,18 @@
       },
       "zone": {
         "title": "Zone {zone}",
-        "description": "Anzeigenamen je Sprache. Deaktivierte Zonen erhalten keine Entitäten.",
+        "description": "Anzeigenamen je Sprache und Grundwerte. Deaktivierte Zonen erhalten keine Entitäten. Die Grundwerte werden mit der Taste bzw. der Aktion „Grundwerte laden“ übertragen; leere Werte bleiben unverändert.",
         "data": {
           "enabled": "Aktiv",
           "name_de": "Name (Deutsch)",
           "name_en": "Name (Englisch)",
-          "name_it": "Name (Italienisch)"
+          "name_it": "Name (Italienisch)",
+          "default_source": "Default-Quelle",
+          "default_bass": "Grundwert Bass",
+          "default_treble": "Grundwert Höhen",
+          "default_balance": "Grundwert Balance",
+          "default_turn_on_volume": "Grundwert Einschaltlautstärke",
+          "default_loudness": "Grundwert Loudness"
         }
       },
       "source_select": {
@@ -88,14 +95,20 @@
       },
       "source": {
         "title": "Quelle {source}",
-        "description": "Anzeigenamen je Sprache, Sichtbarkeit, Standardbild und optional ein Media Player, der Titel, Künstler und Cover liefert (z. B. ein AirPlay-Empfänger).",
+        "description": "Anzeigenamen je Sprache, Sichtbarkeit, Standardbild (Upload oder URL; gespeichertes Bild: {picture}), optional eine Metadaten-Entität (Media Player oder Sensor, z. B. shairport-sync) und die Quellen-Sperre: Ist sie aktiviert, entsteht ein Schalter „Sperre“, und bei eingeschalteter Sperre können nur die gewählten Zonen diese Quelle hören. Optional schaltet sich die Sperre zu einer Uhrzeit wieder ein, frühestens nach der Mindestdauer.",
         "data": {
           "name_de": "Name (Deutsch)",
           "name_en": "Name (Englisch)",
           "name_it": "Name (Italienisch)",
           "hidden": "In der Quellenliste ausblenden",
-          "picture": "URL des Standardbilds",
-          "metadata_entity": "Metadaten-Media-Player (optional)"
+          "picture": "Standardbild-URL (statt Upload)",
+          "metadata_entity": "Metadaten-Entität (optional)",
+          "picture_upload": "Standardbild hochladen",
+          "picture_remove": "Gespeichertes Bild löschen",
+          "lock_enabled": "Quellen-Sperre aktivieren",
+          "lock_zones": "Zonen, die diese Quelle bei Sperre hören dürfen",
+          "relock_time": "Sperre automatisch wieder einschalten um",
+          "min_unlock_minutes": "Mindestdauer der Freigabe"
         },
         "data_description": {
           "picture": "Z. B. /local/rnetgate/tv.png"
@@ -120,6 +133,13 @@
         "en": "Englisch",
         "it": "Italienisch"
       }
+    },
+    "default_loudness": {
+      "options": {
+        "keep": "unverändert",
+        "on": "an",
+        "off": "aus"
+      }
     }
   },
   "entity": {
@@ -143,6 +163,9 @@
       },
       "transport_controls": {
         "name": "Transportsteuerung"
+      },
+      "source_lock": {
+        "name": "Sperre {source}"
       }
     },
     "sensor": {
@@ -156,7 +179,60 @@
           "boot_error": "Boot-Fehler",
           "disconnected": "Keine Verbindung"
         }
+      },
+      "last_activity": {
+        "name": "Letzte Bedienung"
       }
+    },
+    "image": {
+      "source_picture": {
+        "name": "Bild {source}"
+      },
+      "cover": {
+        "name": "Cover"
+      }
+    },
+    "button": {
+      "apply_defaults": {
+        "name": "Grundwerte laden"
+      },
+      "save_defaults": {
+        "name": "Aktuelle Werte als Grundwerte speichern"
+      }
+    }
+  },
+  "services": {
+    "apply_defaults": {
+      "name": "Grundwerte laden",
+      "description": "Lädt die Grundwerte aller Zonen (Klang, Einschaltlautstärke, Default-Quelle). Ist der Controller aus, werden sie nach dem Boot übertragen.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Controller",
+          "description": "Der RNETGate-Eintrag."
+        },
+        "power_on": {
+          "name": "Einschalten",
+          "description": "Schaltet das Relais ein, falls es aus ist (keine Zone wird eingeschaltet)."
+        }
+      }
+    },
+    "save_defaults": {
+      "name": "Grundwerte speichern",
+      "description": "Speichert die aktuellen Klangwerte und Einschaltlautstärken aller Zonen als Grundwerte.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Controller",
+          "description": "Der RNETGate-Eintrag."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "source_locked": {
+      "message": "„{source}“ ist für {zone} gesperrt."
+    },
+    "entry_not_loaded": {
+      "message": "Der RNETGate-Eintrag ist nicht geladen."
     }
   }
 }

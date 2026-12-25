@@ -15,29 +15,49 @@ from .const import (
     CONF_BOOT_RETRIES,
     CONF_BOOT_TIMEOUT,
     CONF_CONTROLLER_ID,
+    CONF_DEFAULT_BALANCE,
+    CONF_DEFAULT_BASS,
     CONF_DEFAULT_LANGUAGE,
+    CONF_DEFAULT_LOUDNESS,
+    CONF_DEFAULT_SOURCE,
+    CONF_DEFAULT_TREBLE,
+    CONF_DEFAULT_TURN_ON_VOLUME,
     CONF_ENABLED,
     CONF_HIDDEN,
     CONF_LANGUAGE_ENTITY,
+    CONF_LOCK_ENABLED,
+    CONF_LOCK_ZONES,
     CONF_METADATA_ENTITY,
+    CONF_MIN_UNLOCK,
     CONF_MODEL,
+    CONF_NOTIFY_BOOT_ERROR,
     CONF_PICTURE,
+    CONF_PICTURE_FILE,
+    CONF_PICTURE_REMOVE,
+    CONF_PICTURE_UPLOAD,
     CONF_POLL_INTERVAL,
     CONF_POLL_START,
     CONF_RELAY_ENTITY,
+    CONF_RELOCK_TIME,
     CONF_SOURCE_COUNT,
     CONF_SOURCES,
     CONF_ZONE_COUNT,
     CONF_ZONES,
     DEFAULT_PORT,
+    DEFAULT_SOURCE_LAST,
     DOMAIN,
     LANGUAGES,
+    LOUDNESS_KEEP,
+    LOUDNESS_OFF,
+    LOUDNESS_ON,
     MAX_SOURCES,
     MAX_ZONES,
     MODEL_DEFAULTS,
     MODEL_NAMES,
+    ZONE_DEFAULT_KEYS,
     name_key,
 )
+from .pictures import delete_picture, save_upload
 from .settings import model_defaults, option, source_options, zone_options
 
 CONF_ZONE = "zone"
@@ -190,11 +210,12 @@ class RNETGateOptionsFlow(OptionsFlow):
             for key in (CONF_POLL_START, CONF_POLL_INTERVAL, CONF_BOOT_TIMEOUT):
                 opts[key] = float(user_input[key])
             opts[CONF_BOOT_RETRIES] = int(user_input[CONF_BOOT_RETRIES])
+            opts[CONF_NOTIFY_BOOT_ERROR] = bool(user_input[CONF_NOTIFY_BOOT_ERROR])
             return await self.async_step_init()
 
         current = {**{k: option(entry, k) for k in (
             CONF_DEFAULT_LANGUAGE, CONF_POLL_START, CONF_POLL_INTERVAL,
-            CONF_BOOT_TIMEOUT, CONF_BOOT_RETRIES)}, **self._opts}
+            CONF_BOOT_TIMEOUT, CONF_BOOT_RETRIES, CONF_NOTIFY_BOOT_ERROR)}, **self._opts}
         schema = vol.Schema(
             {
                 vol.Optional(CONF_RELAY_ENTITY): selector.EntitySelector(
@@ -211,6 +232,7 @@ class RNETGateOptionsFlow(OptionsFlow):
                 vol.Required(CONF_POLL_INTERVAL): _int_box(1, 60, 1, "s"),
                 vol.Required(CONF_BOOT_TIMEOUT): _int_box(5, 600, 1, "s"),
                 vol.Required(CONF_BOOT_RETRIES): _int_box(0, 10),
+                vol.Required(CONF_NOTIFY_BOOT_ERROR): selector.BooleanSelector(),
             }
         )
         return self.async_show_form(
@@ -250,19 +272,60 @@ class RNETGateOptionsFlow(OptionsFlow):
     async def async_step_zone(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Names and enable flag of a zone."""
         if user_input is not None:
-            self._opts[CONF_ZONES][str(self._zone)] = {
-                CONF_ENABLED: bool(user_input[CONF_ENABLED]),
-                **{name_key(lang): user_input[name_key(lang)].strip() for lang in LANGUAGES},
-            }
+            zone = dict(self._opts[CONF_ZONES].get(str(self._zone), {}))
+            zone[CONF_ENABLED] = bool(user_input[CONF_ENABLED])
+            for lang in LANGUAGES:
+                zone[name_key(lang)] = user_input[name_key(lang)].strip()
+            for key in ZONE_DEFAULT_KEYS:
+                value = user_input.get(key)
+                if value is None or value == "":
+                    zone.pop(key, None)
+                elif key in (CONF_DEFAULT_SOURCE, CONF_DEFAULT_LOUDNESS):
+                    zone[key] = value
+                else:
+                    zone[key] = round(float(value))
+            self._opts[CONF_ZONES][str(self._zone)] = zone
             return await self.async_step_init()
         current = {
             **zone_options(self.config_entry, self._zone),
             **self._opts[CONF_ZONES].get(str(self._zone), {}),
         }
+        lang = self._opts.get(CONF_DEFAULT_LANGUAGE) or option(self.config_entry, CONF_DEFAULT_LANGUAGE)
+        sources = [
+            selector.SelectOptionDict(
+                value=DEFAULT_SOURCE_LAST,
+                label={"de": "(letzte)", "en": "(last)", "it": "(ultima)"}.get(lang, "(last)"),
+            ),
+            *(
+                selector.SelectOptionDict(value=str(s), label=self._source_label(s, lang))
+                for s in range(1, self.config_entry.data[CONF_SOURCE_COUNT] + 1)
+            ),
+        ]
+
+        def slider(minimum: int, maximum: int, step: int) -> selector.NumberSelector:
+            return selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=minimum, max=maximum, step=step, mode=selector.NumberSelectorMode.SLIDER
+                )
+            )
+
         schema = vol.Schema(
             {
                 vol.Required(CONF_ENABLED): selector.BooleanSelector(),
                 **{vol.Required(name_key(lang)): selector.TextSelector() for lang in LANGUAGES},
+                vol.Optional(CONF_DEFAULT_SOURCE): selector.SelectSelector(
+                    selector.SelectSelectorConfig(options=sources)
+                ),
+                vol.Optional(CONF_DEFAULT_BASS): slider(-10, 10, 1),
+                vol.Optional(CONF_DEFAULT_TREBLE): slider(-10, 10, 1),
+                vol.Optional(CONF_DEFAULT_BALANCE): slider(-10, 10, 1),
+                vol.Optional(CONF_DEFAULT_TURN_ON_VOLUME): slider(0, 100, 2),
+                vol.Optional(CONF_DEFAULT_LOUDNESS): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=[LOUDNESS_KEEP, LOUDNESS_ON, LOUDNESS_OFF],
+                        translation_key=CONF_DEFAULT_LOUDNESS,
+                    )
+                ),
             }
         )
         return self.async_show_form(
@@ -270,6 +333,13 @@ class RNETGateOptionsFlow(OptionsFlow):
             data_schema=self.add_suggested_values_to_schema(schema, current),
             description_placeholders={"zone": str(self._zone)},
         )
+
+    def _source_label(self, source: int, lang: str) -> str:
+        opts = {
+            **source_options(self.config_entry, source),
+            **self._opts[CONF_SOURCES].get(str(source), {}),
+        }
+        return opts[name_key(lang)]
 
     # ------------------------------------------------------------ sources
 
@@ -301,32 +371,66 @@ class RNETGateOptionsFlow(OptionsFlow):
 
     async def async_step_source(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Names, visibility, picture and metadata entity of a source."""
-        if user_input is not None:
-            self._opts[CONF_SOURCES][str(self._source)] = {
-                CONF_HIDDEN: bool(user_input[CONF_HIDDEN]),
-                CONF_PICTURE: (user_input.get(CONF_PICTURE) or "").strip(),
-                CONF_METADATA_ENTITY: user_input.get(CONF_METADATA_ENTITY) or "",
-                **{name_key(lang): user_input[name_key(lang)].strip() for lang in LANGUAGES},
-            }
-            return await self.async_step_init()
-        current = {
+        previous = {
             **source_options(self.config_entry, self._source),
             **self._opts[CONF_SOURCES].get(str(self._source), {}),
         }
-        if not current.get(CONF_METADATA_ENTITY):
-            current.pop(CONF_METADATA_ENTITY, None)
+        if user_input is not None:
+            picture_file = previous.get(CONF_PICTURE_FILE, "")
+            if user_input.get(CONF_PICTURE_REMOVE) and picture_file:
+                await self.hass.async_add_executor_job(delete_picture, self.hass, picture_file)
+                picture_file = ""
+            if file_id := user_input.get(CONF_PICTURE_UPLOAD):
+                picture_file = await self.hass.async_add_executor_job(
+                    save_upload,
+                    self.hass,
+                    file_id,
+                    f"{self.config_entry.entry_id}_source_{self._source}",
+                )
+            self._opts[CONF_SOURCES][str(self._source)] = {
+                CONF_HIDDEN: bool(user_input[CONF_HIDDEN]),
+                CONF_PICTURE: (user_input.get(CONF_PICTURE) or "").strip(),
+                CONF_PICTURE_FILE: picture_file,
+                CONF_METADATA_ENTITY: user_input.get(CONF_METADATA_ENTITY) or "",
+                CONF_LOCK_ENABLED: bool(user_input.get(CONF_LOCK_ENABLED)),
+                CONF_LOCK_ZONES: [str(z) for z in user_input.get(CONF_LOCK_ZONES, [])],
+                CONF_RELOCK_TIME: user_input.get(CONF_RELOCK_TIME) or "",
+                CONF_MIN_UNLOCK: round(float(user_input.get(CONF_MIN_UNLOCK) or 0)),
+                **{name_key(lang): user_input[name_key(lang)].strip() for lang in LANGUAGES},
+            }
+            return await self.async_step_init()
+        current = {k: v for k, v in previous.items() if v not in ("", None)}
+        zones = [
+            selector.SelectOptionDict(value=str(z), label=f"{z}: {self._zone_label(z)}")
+            for z in range(1, self.config_entry.data[CONF_ZONE_COUNT] + 1)
+        ]
         schema = vol.Schema(
             {
                 **{vol.Required(name_key(lang)): selector.TextSelector() for lang in LANGUAGES},
                 vol.Required(CONF_HIDDEN): selector.BooleanSelector(),
+                vol.Optional(CONF_PICTURE_UPLOAD): selector.FileSelector(
+                    selector.FileSelectorConfig(accept="image/*")
+                ),
+                vol.Optional(CONF_PICTURE_REMOVE): selector.BooleanSelector(),
                 vol.Optional(CONF_PICTURE): selector.TextSelector(),
                 vol.Optional(CONF_METADATA_ENTITY): selector.EntitySelector(
-                    selector.EntitySelectorConfig(domain="media_player")
+                    selector.EntitySelectorConfig(domain=["media_player", "sensor"])
                 ),
+                vol.Optional(CONF_LOCK_ENABLED): selector.BooleanSelector(),
+                vol.Optional(CONF_LOCK_ZONES): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=zones, multiple=True, mode=selector.SelectSelectorMode.LIST
+                    )
+                ),
+                vol.Optional(CONF_RELOCK_TIME): selector.TimeSelector(),
+                vol.Optional(CONF_MIN_UNLOCK): _int_box(0, 1440, 1, "min"),
             }
         )
         return self.async_show_form(
             step_id="source",
             data_schema=self.add_suggested_values_to_schema(schema, current),
-            description_placeholders={"source": str(self._source)},
+            description_placeholders={
+                "source": str(self._source),
+                "picture": previous.get(CONF_PICTURE_FILE) or "-",
+            },
         )

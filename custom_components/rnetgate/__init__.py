@@ -2,22 +2,29 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.typing import ConfigType
 
+from .const import DOMAIN
 from .controller import RNETController
-from .settings import controller_settings
+from .settings import controller_settings, structural_options, zone_options
 
 PLATFORMS: list[Platform] = [
+    Platform.BUTTON,
+    Platform.IMAGE,
     Platform.MEDIA_PLAYER,
     Platform.NUMBER,
     Platform.SENSOR,
     Platform.SWITCH,
 ]
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
 @dataclass
@@ -25,18 +32,27 @@ class RNETGateData:
     """Runtime data of a config entry."""
 
     controller: RNETController
+    options: dict[str, Any] = field(default_factory=dict)
 
 
 type RNETGateConfigEntry = ConfigEntry[RNETGateData]
 
 
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Register the services."""
+    from .services import async_setup_services  # noqa: PLC0415
+
+    async_setup_services(hass)
+    return True
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: RNETGateConfigEntry) -> bool:
     """Set up a controller from a config entry."""
-    controller = RNETController(hass, controller_settings(entry))
-    entry.runtime_data = RNETGateData(controller)
-    # controller device first: zone devices refer to it via via_device
     from .entity import controller_device  # noqa: PLC0415 - avoid import cycle
 
+    controller = RNETController(hass, controller_settings(entry))
+    entry.runtime_data = RNETGateData(controller, structural_options(dict(entry.options)))
+    # controller device first: zone devices refer to it via via_device
     dr.async_get(hass).async_get_or_create(
         config_entry_id=entry.entry_id, **controller_device(entry)
     )
@@ -55,5 +71,11 @@ async def async_unload_entry(hass: HomeAssistant, entry: RNETGateConfigEntry) ->
 
 
 async def _async_update_listener(hass: HomeAssistant, entry: RNETGateConfigEntry) -> None:
-    """Reload after options changed."""
+    """Reload after options changed; changed zone defaults alone need no reload."""
+    new = structural_options(dict(entry.options))
+    if new == entry.runtime_data.options:
+        controller = entry.runtime_data.controller
+        for zone in controller.settings.zones:
+            controller.settings.zone_options[zone] = zone_options(entry, zone)
+        return
     await hass.config_entries.async_reload(entry.entry_id)

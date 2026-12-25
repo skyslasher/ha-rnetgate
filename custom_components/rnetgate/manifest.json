@@ -1,14 +1,20 @@
 {
   "domain": "rnetgate",
   "name": "RNETGate (Russound RNET)",
-  "codeowners": ["@skyslasher"],
+  "codeowners": [
+    "@skyslasher"
+  ],
   "config_flow": true,
-  "dependencies": [],
+  "dependencies": [
+    "file_upload"
+  ],
   "documentation": "https://github.com/skyslasher/ha-rnetgate",
   "integration_type": "hub",
   "iot_class": "local_push",
   "issue_tracker": "https://github.com/skyslasher/ha-rnetgate/issues",
-  "loggers": ["custom_components.rnetgate"],
+  "loggers": [
+    "custom_components.rnetgate"
+  ],
   "requirements": [],
-  "version": "0.1.0"
+  "version": "0.2.0"
 }

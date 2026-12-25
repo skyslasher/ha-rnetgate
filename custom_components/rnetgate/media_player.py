@@ -9,8 +9,10 @@ The media player is the entity for dashboards (e.g. Kiosk Satellite):
 * Selecting a source while the zone is off only pre-selects it; it is used
   on the next power on. Otherwise the zone starts with its last source.
 * While off, the volume shows (and sets) the turn-on volume.
-* Title, artist and cover come from a metadata media player per source
-  (e.g. an AirPlay receiver); otherwise the source's default picture is used.
+* Locked sources are only offered in the zones they are locked to.
+* Title, artist and cover come from a metadata entity per source: a media
+  player or a sensor (e.g. shairport-sync with title/artist/album and
+  entity_picture attributes). Otherwise the source's default picture is used.
 """
 
 from __future__ import annotations
@@ -31,6 +33,7 @@ from homeassistant.core import (
     State,
     callback,
 )
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.helpers.restore_state import RestoreEntity
@@ -41,13 +44,15 @@ from .const import (
     CONF_HIDDEN,
     CONF_LANGUAGE_ENTITY,
     CONF_METADATA_ENTITY,
-    CONF_PICTURE,
+    DOMAIN,
+    LANGUAGES,
     POWER_OFF,
     POWER_ON,
     POWER_STARTING,
     name_key,
 )
 from .entity import RNETGateEntity, zone_device
+from .pictures import async_load_picture, picture_ref
 from .settings import current_language, source_options, zone_options
 
 BASE_FEATURES = (
@@ -65,6 +70,7 @@ TRANSPORT_FEATURES = (
 )
 ATTR_PRESELECTED = "preselected_source_id"
 ICONS = {POWER_OFF: "mdi:speaker-off", POWER_STARTING: "mdi:timer-sand", POWER_ON: "mdi:speaker"}
+ACTIVE_STATES = (STATE_PLAYING, STATE_PAUSED)
 
 
 async def async_setup_entry(
@@ -92,7 +98,6 @@ class ZoneMediaPlayer(RNETGateEntity, MediaPlayerEntity, RestoreEntity):
         self._attr_unique_id = f"{entry.entry_id}_zone_{zone}_media_player"
         self._attr_device_info = zone_device(entry, zone)
         self._source_count = self._controller.settings.source_count
-        self._preselected: int | None = None
         self._zone_opts = zone_options(entry, zone)
         self._sources = {s: source_options(entry, s) for s in range(1, self._source_count + 1)}
 
@@ -101,11 +106,16 @@ class ZoneMediaPlayer(RNETGateEntity, MediaPlayerEntity, RestoreEntity):
     async def async_added_to_hass(self) -> None:
         """Restore the pre-selected source and track related entities."""
         await super().async_added_to_hass()
+        self._controller.media_players[self._zone] = self
+        self.async_on_remove(lambda: self._controller.media_players.pop(self._zone, None))
         if (last := await self.async_get_last_state()) is not None:
             pre = last.attributes.get(ATTR_PRESELECTED)
-            if isinstance(pre, int) and 1 <= pre <= self._source_count:
-                self._preselected = pre
-        self.async_on_remove(self._controller.add_listener(self._remember_source))
+            if (
+                isinstance(pre, int)
+                and 1 <= pre <= self._source_count
+                and self._controller.preselected.get(self._zone) is None
+            ):
+                self._controller.preselected[self._zone] = pre
         tracked = [
             o[CONF_METADATA_ENTITY] for o in self._sources.values() if o[CONF_METADATA_ENTITY]
         ]
@@ -115,13 +125,6 @@ class ZoneMediaPlayer(RNETGateEntity, MediaPlayerEntity, RestoreEntity):
             self.async_on_remove(
                 async_track_state_change_event(self.hass, tracked, self._related_changed)
             )
-
-    @callback
-    def _remember_source(self) -> None:
-        """The last source of a running zone is used on the next power on."""
-        state = self._controller.zones[self._zone]
-        if state.power and state.source and self._controller.ready:
-            self._preselected = state.source
 
     @callback
     def _related_changed(self, event: Event[EventStateChangedData]) -> None:
@@ -140,7 +143,7 @@ class ZoneMediaPlayer(RNETGateEntity, MediaPlayerEntity, RestoreEntity):
 
     def _source_by_name(self, name: str) -> int | None:
         for number, opts in self._sources.items():
-            if name in (opts[name_key(lang)] for lang in ("de", "en", "it")):
+            if name in (opts[name_key(lang)] for lang in LANGUAGES):
                 return number
         return None
 
@@ -155,18 +158,46 @@ class ZoneMediaPlayer(RNETGateEntity, MediaPlayerEntity, RestoreEntity):
         return POWER_ON if self._running else POWER_OFF
 
     @property
+    def _preselected(self) -> int | None:
+        return self._controller.preselected.get(self._zone)
+
+    @property
     def _active_source(self) -> int | None:
         if self._running:
             return self._controller.zones[self._zone].source or self._preselected
         return self._preselected
 
     def _metadata_state(self) -> State | None:
+        """State of the metadata entity of the active source while the zone runs."""
         if not self._running:
             return None
         source = self._active_source
         if source is None or not (entity := self._sources[source][CONF_METADATA_ENTITY]):
             return None
-        return self.hass.states.get(entity)
+        state = self.hass.states.get(entity)
+        return state if state is not None and state.state in ACTIVE_STATES else None
+
+    def _meta_attr(self, *keys: str) -> Any:
+        """First present attribute of the metadata entity (media player or sensor)."""
+        meta = self._metadata_state()
+        if meta is None:
+            return None
+        for key in keys:
+            if (value := meta.attributes.get(key)) not in (None, ""):
+                return value
+        return None
+
+    def _display_volume(self) -> float | None:
+        state = self._controller.zones[self._zone]
+        raw = state.volume if self._running else state.turn_on_volume
+        return None if raw is None else raw / p.VOLUME_MAX
+
+    def picture_reference(self) -> str | None:
+        """Cover of the metadata source, else the default picture of the active source."""
+        if picture := self._meta_attr("entity_picture", "cover", "artwork_url"):
+            return picture
+        source = self._active_source
+        return picture_ref(self._sources[source]) if source in self._sources else None
 
     # ------------------------------------------------------------ properties
 
@@ -186,10 +217,7 @@ class ZoneMediaPlayer(RNETGateEntity, MediaPlayerEntity, RestoreEntity):
         if not self._running:
             return MediaPlayerState.OFF
         if (meta := self._metadata_state()) is not None:
-            if meta.state == STATE_PLAYING:
-                return MediaPlayerState.PLAYING
-            if meta.state == STATE_PAUSED:
-                return MediaPlayerState.PAUSED
+            return MediaPlayerState.PLAYING if meta.state == STATE_PLAYING else MediaPlayerState.PAUSED
         return MediaPlayerState.ON
 
     @property
@@ -199,29 +227,31 @@ class ZoneMediaPlayer(RNETGateEntity, MediaPlayerEntity, RestoreEntity):
 
     @property
     def supported_features(self) -> MediaPlayerEntityFeature:
-        """Transport controls only when allowed and a metadata source is active."""
-        if self._controller.transport_controls and self._metadata_state() is not None:
+        """Transport controls only when allowed and a metadata media player is active."""
+        meta = self._metadata_state()
+        if (
+            self._controller.transport_controls
+            and meta is not None
+            and meta.entity_id.startswith("media_player.")
+        ):
             return BASE_FEATURES | TRANSPORT_FEATURES
         return BASE_FEATURES
 
     @property
     def source_list(self) -> list[str]:
-        """Visible sources in the current language."""
+        """Visible sources in the current language; locked sources only where allowed."""
+        current = self._active_source
         return [
             opts[name_key(self._lang)]
-            for opts in self._sources.values()
+            for number, opts in self._sources.items()
             if not opts[CONF_HIDDEN]
+            and (self._controller.source_allowed(self._zone, number) or number == current)
         ]
 
     @property
     def source(self) -> str | None:
         """Current source, or the pre-selected one while off."""
         return self._source_name(self._active_source)
-
-    def _display_volume(self) -> float | None:
-        state = self._controller.zones[self._zone]
-        raw = state.volume if self._running else state.turn_on_volume
-        return None if raw is None else raw / p.VOLUME_MAX
 
     @property
     def volume_level(self) -> float | None:
@@ -231,36 +261,36 @@ class ZoneMediaPlayer(RNETGateEntity, MediaPlayerEntity, RestoreEntity):
     @property
     def media_content_type(self) -> MediaType | None:
         """Music while metadata is available."""
-        return MediaType.MUSIC if self._metadata_state() is not None else None
+        return MediaType.MUSIC if self.media_title else None
 
     @property
     def media_title(self) -> str | None:
         """Title of the metadata source."""
-        meta = self._metadata_state()
-        return meta.attributes.get("media_title") if meta else None
+        return self._meta_attr("media_title", "title")
 
     @property
     def media_artist(self) -> str | None:
         """Artist of the metadata source."""
-        meta = self._metadata_state()
-        return meta.attributes.get("media_artist") if meta else None
+        return self._meta_attr("media_artist", "artist")
 
     @property
     def media_album_name(self) -> str | None:
         """Album of the metadata source."""
-        meta = self._metadata_state()
-        return meta.attributes.get("media_album_name") if meta else None
+        return self._meta_attr("media_album_name", "album")
+
+    @property
+    def media_image_url(self) -> str | None:
+        """Picture reference; served through the media player image proxy."""
+        return self.picture_reference()
 
     @property
     def entity_picture(self) -> str | None:
-        """Cover of the metadata source, else the default picture of the source."""
-        meta = self._metadata_state()
-        if meta is not None and (picture := meta.attributes.get("entity_picture")):
-            return picture
-        source = self._active_source
-        if source is None:
-            return None
-        return self._sources[source][CONF_PICTURE] or None
+        """Picture also while the zone is off (default picture of the pre-selected source)."""
+        return self.media_image_local
+
+    async def async_get_media_image(self) -> tuple[bytes | None, str | None]:
+        """Load the cover or default picture."""
+        return await async_load_picture(self.hass, self.picture_reference())
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -296,7 +326,13 @@ class ZoneMediaPlayer(RNETGateEntity, MediaPlayerEntity, RestoreEntity):
         number = self._source_by_name(source)
         if number is None:
             return
-        self._preselected = number
+        if not self._controller.source_allowed(self._zone, number):
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="source_locked",
+                translation_placeholders={"source": source, "zone": self.name},
+            )
+        self._controller.preselected[self._zone] = number
         if self._running:
             await self._controller.async_select_source(self._zone, number)
         self.async_write_ha_state()
@@ -311,7 +347,11 @@ class ZoneMediaPlayer(RNETGateEntity, MediaPlayerEntity, RestoreEntity):
 
     async def _forward(self, service: str) -> None:
         meta = self._metadata_state()
-        if meta is None or not self._controller.transport_controls:
+        if (
+            meta is None
+            or not self._controller.transport_controls
+            or not meta.entity_id.startswith("media_player.")
+        ):
             return
         await self.hass.services.async_call(
             "media_player", service, {"entity_id": meta.entity_id}, blocking=True
