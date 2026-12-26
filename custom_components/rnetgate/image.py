@@ -91,6 +91,19 @@ class ZoneCoverImage(RNETGateZoneEntity, ImageEntity):
             self._attr_image_last_updated = dt_util.utcnow()
             self.async_write_ha_state()
 
+    @property
+    def entity_picture(self) -> str | None:
+        """Image URL that changes with the picture.
+
+        The standard URL only carries the access token, so cards that show the
+        entity picture (tile, entity, button, Kiosk dashboards) would keep the
+        cached image. The picture key makes the URL change with the content.
+        """
+        url = super().entity_picture
+        if url is None or self._ref is None:
+            return url
+        return f"{url}&v={self._ref}"
+
     async def async_image(self) -> bytes | None:
         """Return the current picture."""
         data, content_type = await async_load_picture(self.hass, self._current_ref())

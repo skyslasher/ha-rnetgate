@@ -289,6 +289,7 @@ async def test_cover_url_follows_picture_content(hass: HomeAssistant, fake: Fake
     await hass.async_block_till_done(wait_background_tasks=True)
     first = hass.states.get(player).attributes["entity_picture"]
     cover_first = hass.states.get(image).state
+    picture_first = hass.states.get(image).attributes["entity_picture"]
 
     # new track, cover file not yet rewritten (identical content): no change
     hass.states.async_set("sensor.airplay_residenza_1", "playing", {"title": "B", "entity_picture": pic})
@@ -303,6 +304,7 @@ async def test_cover_url_follows_picture_content(hass: HomeAssistant, fake: Fake
     await hass.async_block_till_done(wait_background_tasks=True)
     assert hass.states.get(player).attributes["entity_picture"] != first
     assert hass.states.get(image).state != cover_first
+    assert hass.states.get(image).attributes["entity_picture"] != picture_first
     await hass.config_entries.async_unload(entry.entry_id)
 
 
